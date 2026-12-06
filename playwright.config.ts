@@ -1,2 +1,2 @@
 import { defineConfig } from '@playwright/test';
-export default defineConfig({testDir:'./tests/browser',use:{baseURL:'http://127.0.0.1:5077',headless:true},webServer:{command:'dotnet run --project src/Bideocart.Web --no-build --urls http://127.0.0.1:5077',url:'http://127.0.0.1:5077',timeout:120000},outputDir:'test-results'});
+export default defineConfig({testDir:'./tests/browser',use:{baseURL:'http://127.0.0.1:5077',headless:true,launchOptions:process.env.BIDEOCART_BROWSER?{executablePath:process.env.BIDEOCART_BROWSER}:{}},webServer:{command:'dotnet run --project src/Bideocart.Web --no-build --urls http://127.0.0.1:5077',url:'http://127.0.0.1:5077',timeout:120000},outputDir:'test-results'});

@@ -1,0 +1,12 @@
+{
+  "title": "Two travelers and a lantern",
+  "characters": [
+    {"id":"guide","name":"Guide","appearance":{"preset":"rama","motion":"gesture","expression":"calm","skin":"#628fc2","cloth":"#dd9e42"}},
+    {"id":"traveler","name":"Traveler","appearance":{"preset":"krishna","motion":"gesture","expression":"calm","skin":"#446eaa","cloth":"#dbb546"}}
+  ],
+  "scenes": [
+    {"id":"meet","title":"Meeting","background":"forest","duration":1,"actors":[{"characterId":"guide","x":0.33,"y":0.85},{"characterId":"traveler","x":0.67,"y":0.85}],"dialogue":[{"speakerId":"guide","text":"Follow this light.","start":0.05,"duration":0.6}]},
+    {"id":"turn","title":"Turning","background":"forest","duration":1,"actors":[{"characterId":"guide","x":0.33,"y":0.85},{"characterId":"traveler","x":0.67,"y":0.85}],"dialogue":[{"speakerId":"traveler","text":"I can see the path.","start":0.05,"duration":0.6}]},
+    {"id":"arrive","title":"Arrival","background":"forest","duration":1,"actors":[{"characterId":"guide","x":0.33,"y":0.85},{"characterId":"traveler","x":0.67,"y":0.85}],"dialogue":[]}
+  ]
+}

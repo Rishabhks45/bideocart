@@ -3,7 +3,7 @@ test('WASM studio loads, changes preset and pauses; captures desktop and mobile'
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('/');const stage=page.getByTestId('stage');
  await expect(stage.locator('svg')).toHaveAttribute('aria-label','krishna procedural character',{timeout:60000});
- await page.getByRole('button',{name:'Pause'}).click();
+ await page.getByRole('button',{name:'Pause',exact:true}).click();
  const body=stage.locator('[data-rig="body"]');const a=await body.getAttribute('transform');await page.waitForTimeout(250);expect(await body.getAttribute('transform')).toBe(a);
  await page.screenshot({path:'test-results/krishna-desktop.png',fullPage:true});
  await page.locator('#preset').selectOption('shiva');await expect(stage.locator('svg')).toHaveAttribute('aria-label','shiva procedural character');

@@ -1,16 +1,32 @@
 # Bideocart
 
-Browser-first procedural mythology animation studio.
+Original browser-first procedural mythology animation studio. Blazor WebAssembly (.NET 10), Tailwind CSS, TypeScript, SVG and Canvas. No ZedKing or Clipres code or artwork is used.
 
-## Character milestone
-Blazor WebAssembly (.NET 10), Tailwind CSS, TypeScript and SVG. No raster character assets. This initial prototype supports Krishna, Rama and Shiva presets sharing a reusable rig, skin and costume colors, expressions, idle/talk/gesture motion, pause and validated JSON controls.
+## Studio
 
-## Run
+- Character workshop with Krishna, Rama and Shiva variants, a reusable SVG rig, customizable colors, pose and expressions.
+- Storyboard JSON with named cast, stable actor IDs, timed dialogues, scene durations and shot placement. Invalid references, dialogue overlap and out-of-scene cues identify the offending field; valid previews are preserved after a rejected import.
+- An original Hindi demo, **यमुना किनारे का दीप**, using two consistent characters across three shots. This is mythology-inspired fiction, not a quotation from a scripture.
+- 9:16 preview, playback, position slider, scene jumps and browser export. Where available the browser exports H.264 MP4. Compatible WebM is used when H.264 is not supported.
+- Exports in this milestone are **silent**. Captions and stylized mouth cues follow explicit timing; this is not phoneme-level lip-sync. No provider keys or live AI are needed.
+
+## Run locally
+
 ```sh
-npm install
+npm ci
 npm run build
-dotnet run --project src/Bideocart.Web
+dotnet build src/Bideocart.Web
+dotnet run --project src/Bideocart.Web --no-build
 ```
-Run `npm test` for engine tests. CI publishes the WASM app and runs Chromium visual/interaction smoke tests; screenshots are uploaded as artifacts. Visual quality is not yet benchmarked against ZedKing.
 
-Not implemented: scene editing, audio, phoneme lip sync, video encoding, full anatomical rigging or alternative viewpoints.
+## Verify
+
+```sh
+npm test
+npx playwright install --with-deps chromium
+npm run test:browser
+```
+
+Set `BIDEOCART_BROWSER` to an installed Chromium executable if needed. For an independent actual Chromium encoder check, run `node tests/browser/story-module-smoke.mjs` after the npm build with Chromium, ffmpeg and ffprobe installed. Optional variables: `CHROMIUM_PATH`, `STORY_EVIDENCE`. This check exercises rejected inputs, three scene/speaker states and a recorded video.
+
+Next: native scene editing, optional voice import and speaker alignment, richer character anatomy and acting, and a repeatable side-by-side visual benchmark. No objective superiority over the reference is claimed yet.

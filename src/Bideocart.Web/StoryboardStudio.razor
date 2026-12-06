@@ -1,0 +1,189 @@
+@using System.Globalization
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<section class="myth-shell" aria-labelledby="myth-title">
+  <header class="myth-heading">
+    <div><p class="myth-kicker">Bideocart / Mythology</p><h2 id="myth-title">Story studio</h2><p>Keep your cast consistent from the first shot to the last.</p></div>
+    <span class="myth-badge">9:16 · Browser preview</span>
+  </header>
+  <div class="myth-layout">
+    <div class="myth-card">
+      <div class="myth-card-head"><h3>Stage</h3><span>@(loaded ? $"{duration:0.##} seconds" : "No storyboard loaded")</span></div>
+      <div id="story-stage" class="myth-stage" @ref="stage"></div>
+      @if (!loaded) { <p class="myth-placeholder">Load the Hindi example or your own storyboard to begin.</p> }
+      <div class="myth-transport">
+        <button id="play-story" type="button" disabled="@(!loaded || busy || playing)" @onclick="Play">Play story</button>
+        <button id="pause-story" type="button" disabled="@(!loaded || busy || !playing)" @onclick="Pause">Pause story</button>
+        <label class="myth-seek">Seek <input id="story-seek" type="range" min="0" max="@Num(duration)" step="0.05" value="@Num(position)" disabled="@(!loaded || busy)" @oninput="SeekInput" /><span>@position.ToString("0.00", CultureInfo.InvariantCulture) s</span></label>
+        <button id="export-story" type="button" class="myth-main-button" disabled="@(!loaded || busy)" @onclick="Export">@(busy ? "Please wait…" : "Export video")</button>
+      </div>
+      @if (scenes.Count != 0)
+      {
+        <div class="myth-timeline" aria-label="Scene timeline">
+          @foreach (var scene in scenes)
+          {
+            <button type="button" @onclick="() => Seek(scene.Start)" disabled="@busy"><strong>@scene.Title</strong><span>@scene.Start.ToString("0.##", CultureInfo.InvariantCulture) s</span></button>
+          }
+        </div>
+      }
+    </div>
+    <div class="myth-card myth-editor">
+      <div class="myth-card-head"><h3>Storyboard</h3><button id="sample-story" type="button" disabled="@(!ready || busy)" @onclick="LoadSample">Load Hindi example</button></div>
+      <p>Use stable character IDs across scenes. Keep each line inside its scene and assign it to a character on stage.</p>
+      <label for="story-json">Storyboard JSON</label>
+      <textarea id="story-json" @bind="json" @bind:event="oninput" rows="14" spellcheck="false" placeholder="Load an example, or paste a storyboard…"></textarea>
+      <button id="load-story" class="myth-main-button" type="button" disabled="@(!ready || busy || string.IsNullOrWhiteSpace(json))" @onclick="Load">Validate and load</button>
+      @if (error is not null) { <p id="story-error" role="alert" class="myth-error">@error</p> }
+      @if (message is not null) { <p role="status">@message</p> }
+      @if (warnings.Count != 0)
+      {
+        <h4>Continuity checks</h4><ul class="myth-warnings">@foreach (var warning in warnings) { <li>@warning</li> }</ul>
+      }
+      <details><summary>Story checklist</summary><p>Before importing, confirm the source version, character names and how the story ends. The studio flags invalid references and timing but does not verify mythology facts.</p></details>
+      <p class="myth-muted">This version exports a silent animation with Hindi captions and estimated mouth movement, not recorded narration or phoneme lip-sync.</p>
+    </div>
+  </div>
+</section>
+
+@code {
+    private ElementReference stage;
+    private IJSObjectReference? story;
+    private IJSObjectReference? renderer;
+    private CancellationTokenSource? clock;
+    private string json = "";
+    private string? error;
+    private string? message;
+    private double duration;
+    private double position;
+    private bool ready;
+    private bool loaded;
+    private bool busy;
+    private bool playing;
+    private List<SceneItem> scenes = [];
+    private List<string> warnings = [];
+    private sealed record SceneItem(string Title,double Start);
+    private sealed record ExportInfo(string Filename,string MimeType,long Bytes);
+    private static string Num(double value) => value.ToString("0.00", CultureInfo.InvariantCulture);
+
+    protected override async Task OnAfterRenderAsync(bool first)
+    {
+        if (!first) return;
+        try
+        {
+            story = await JS.InvokeAsync<IJSObjectReference>("import", "./js/story.js");
+            renderer = await JS.InvokeAsync<IJSObjectReference>("import", "./js/studio.js");
+            ready = true;
+        }
+        catch (JSException) { error = "The storyboard engine did not start. Reload the page after building the client assets."; }
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task LoadSample()
+    {
+        if (story is null || busy) return;
+        try { json = await story.InvokeAsync<string>("sampleJson"); await Load(); }
+        catch (JSException ex) { error = FirstLine(ex.Message); }
+    }
+
+    private async Task Load()
+    {
+        if (renderer is null || story is null || busy) return;
+        error = null;
+        message = null;
+        busy = true;
+        try
+        {
+            if (json.Length > 250_000) { error = "Storyboard JSON is too large. Keep the text under 250,000 characters."; return; }
+            var compiled = await story.InvokeAsync<JsonElement>("compileStory", json);
+            if (playing) await Pause();
+            var runtimeDuration = await renderer.InvokeAsync<double>("mount", stage, json);
+            duration = runtimeDuration;
+            position = 0;
+            scenes = compiled.GetProperty("scenes").EnumerateArray().Select(s => new SceneItem(s.GetProperty("title").GetString() ?? "Untitled scene", s.GetProperty("start").GetDouble())).ToList();
+            warnings = compiled.GetProperty("warnings").EnumerateArray().Select(w => $"{w.GetProperty("path").GetString()}: {w.GetProperty("message").GetString()}").ToList();
+            loaded = true;
+            message = $"{scenes.Count} scenes loaded.";
+        }
+        catch (JSException ex) { error = FirstLine(ex.Message); }
+        finally { busy = false; }
+    }
+
+    private async Task Play()
+    {
+        if (renderer is null || !loaded || playing) return;
+        try
+        {
+            await renderer.InvokeVoidAsync("play", stage);
+            playing = true;
+            clock?.Cancel();
+            clock?.Dispose();
+            clock = new();
+            _ = TrackAsync(clock.Token);
+        }
+        catch (JSException ex) { error = FirstLine(ex.Message); }
+    }
+
+    private async Task TrackAsync(CancellationToken token)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(150));
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                if (renderer is null) break;
+                position = await renderer.InvokeAsync<double>("getPosition", token, stage);
+                if (position >= duration - 0.001) playing = false;
+                await InvokeAsync(StateHasChanged);
+                if (!playing) break;
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (JSException ex) { playing = false; error = FirstLine(ex.Message); await InvokeAsync(StateHasChanged); }
+    }
+
+    private async Task Pause()
+    {
+        playing = false;
+        clock?.Cancel();
+        if (renderer is not null) await renderer.InvokeVoidAsync("pause", stage);
+    }
+
+    private Task SeekInput(ChangeEventArgs e) => double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var t) ? Seek(t) : Task.CompletedTask;
+
+    private async Task Seek(double seconds)
+    {
+        if (!loaded || renderer is null || busy) return;
+        try { if (playing) await Pause(); position = Math.Clamp(seconds, 0, duration); await renderer.InvokeVoidAsync("seek", stage, position); }
+        catch (JSException ex) { error = FirstLine(ex.Message); }
+    }
+
+    private async Task Export()
+    {
+        if (!loaded || renderer is null || busy) return;
+        busy = true;
+        error = null;
+        message = "Exporting the current storyboard…";
+        try
+        {
+            if (playing) await Pause();
+            var file = await renderer.InvokeAsync<ExportInfo>("exportVideo", stage);
+            message = $"Downloaded {file.Filename} ({file.Bytes:N0} bytes).";
+        }
+        catch (JSException ex) { message = null; error = FirstLine(ex.Message); }
+        finally { busy = false; }
+    }
+
+    private static string FirstLine(string s) => s.Split('\n')[0].Trim();
+    public async ValueTask DisposeAsync()
+    {
+        clock?.Cancel();
+        clock?.Dispose();
+        try
+        {
+            if (renderer is not null) { await renderer.InvokeVoidAsync("unmount", stage); await renderer.DisposeAsync(); }
+            if (story is not null) await story.DisposeAsync();
+        }
+        catch (JSException) { }
+    }
+}
