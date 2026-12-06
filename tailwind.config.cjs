@@ -1,0 +1,1 @@
+module.exports = {content:['./src/Bideocart.Web/**/*.{razor,html}','./engine/**/*.ts'],theme:{extend:{}},plugins:[]};

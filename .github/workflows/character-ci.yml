@@ -1,0 +1,30 @@
+name: Character engine CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - run: npm test
+      - run: dotnet build src/Bideocart.Web
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+      - run: dotnet publish src/Bideocart.Web -c Release -o dist
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: character-evidence
+          path: |
+            test-results/
+            dist/wwwroot/
