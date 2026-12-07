@@ -12,10 +12,12 @@ Original browser-first procedural mythology animation studio. Blazor WebAssembly
 
 ## Run locally
 
+Open `Bideocart.sln` in Visual Studio with .NET 10 support. Build the TypeScript and CSS from the repository root before running (F5), or run everything from a terminal:
+
 ```sh
 npm ci
 npm run build
-dotnet build src/Bideocart.Web
+dotnet build Bideocart.sln
 dotnet run --project src/Bideocart.Web --no-build
 ```
 
