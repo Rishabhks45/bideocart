@@ -8,7 +8,7 @@ Original browser-first procedural mythology animation studio. Blazor WebAssembly
 - Storyboard JSON with named cast, stable actor IDs, timed dialogues, scene durations and shot placement. Invalid references, dialogue overlap and out-of-scene cues identify the offending field; valid previews are preserved after a rejected import.
 - An original Hindi demo, **यमुना किनारे का दीप**, using two consistent characters across three shots. This is mythology-inspired fiction, not a quotation from a scripture.
 - 9:16 preview, playback, position slider, scene jumps and browser export. Where available the browser exports H.264 MP4. Compatible WebM is used when H.264 is not supported.
-- Exports in this milestone are **silent**. Captions and stylized mouth cues follow explicit timing; this is not phoneme-level lip-sync. No provider keys or live AI are needed.
+- The four-step studio supports a style palette, pasted or uploaded storyboard JSON, an optional local recording, and 9:16, 4:5, 1:1 or 16:9 export. Recordings stay in the browser and are included in supported MP4/WebM exports. Adding a recording scales scene and caption timing to its duration; mouth motion follows audio level during dialogue, not individual phonemes. No provider keys or live AI are required.
 
 ## Run locally
 

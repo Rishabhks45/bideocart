@@ -12,7 +12,7 @@ test('storyboard rejects bad imports and a non-present speaker, then previews an
   const load = page.locator('#load-story');
   const error = page.locator('#story-error');
 
-  await page.locator('#sample-story').click({timeout:60_000});
+  await page.locator('#preview-example').click({timeout:60_000});
   await expect(stage.locator('canvas')).toBeVisible();
   const demoScene = await stage.getAttribute('data-scene-id');
   expect(demoScene).toBeTruthy();
@@ -48,6 +48,7 @@ test('storyboard rejects bad imports and a non-present speaker, then previews an
   await page.waitForTimeout(400);
   expect(await seek.inputValue()).toBe(pausedSeek);
 
+  await page.getByRole('button',{name:'4 Download'}).click();
   const downloadPromise = page.waitForEvent('download', {timeout:25_000});
   await page.locator('#export-story').click();
   const download = await downloadPromise;

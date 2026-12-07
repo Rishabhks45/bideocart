@@ -1,9 +1,9 @@
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 <main class="mx-auto max-w-7xl p-4 sm:p-8">
-<header class="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-5"><div><p class="text-xs font-bold uppercase tracking-widest text-amber-400">Bideocart / Studio 01</p><h1 class="mt-2 text-3xl font-semibold tracking-tight">Character studio</h1><p class="mt-2 text-sm text-slate-400">Procedural vector art · live animation · mythology</p></div><span class="rounded-full border border-slate-700 px-3 py-1 text-xs text-slate-300">Browser renderer</span></header>
+<header class="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-5"><div><p class="text-xs font-bold uppercase tracking-widest text-amber-400">Bideocart / Studio 01</p><h1 class="mt-2 text-3xl font-semibold tracking-tight">Bideocart Video Studio</h1><p class="mt-2 text-sm text-slate-400">Build animated stories with your own cast and recording.</p></div><span class="rounded-full border border-slate-700 px-3 py-1 text-xs text-slate-300">Browser renderer</span></header>
 <StoryboardStudio />
-<div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+<details open class="mt-6 rounded-xl border border-slate-800 p-4"><summary class="cursor-pointer text-sm font-semibold text-amber-200">Character workshop</summary><div class="mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
 <section class="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900"><div class="flex items-center justify-between border-b border-slate-800 px-5 py-3"><h2 class="font-medium">Live stage</h2><button class="rounded-lg border border-slate-600 px-4 py-2 text-sm" @onclick="Toggle">@(paused ? "Play" : "Pause")</button></div><div @ref="stage" data-testid="stage" class="mx-auto aspect-[4/5] w-full max-w-lg overflow-hidden"></div></section>
 <aside class="space-y-5 rounded-2xl border border-slate-800 bg-slate-900 p-5">
 <h2 class="text-lg font-semibold">Character settings</h2>
@@ -16,7 +16,7 @@
 <button class="w-full rounded-lg bg-amber-400 px-4 py-3 font-semibold text-slate-950" @onclick="ApplyJson">Apply JSON</button>
 @if(error is not null){<p role="alert" class="text-sm text-red-300">@error</p>}
 <p class="text-xs text-slate-400">Speaking is a procedural mouth loop, not audio lip sync.</p>
-</aside></div></main>
+</aside></div></details></main>
 @code {
     ElementReference stage;
     IJSObjectReference? engine;

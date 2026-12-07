@@ -80,7 +80,11 @@ function parseAppearance(input: unknown, path: string): Config {
 
 export function parseStory(input: unknown): StoryDocument {
   if (typeof input === 'string') {
-    try { input = JSON.parse(input) as unknown; }
+    try {
+      const typed=input.trim();
+      const fenced=typed.match(/^```(?:json)?\s*([\s\S]+?)\s*```$/i);
+      input = JSON.parse(fenced?.[1] ?? typed) as unknown;
+    }
     catch { reject('$', 'Invalid JSON. Check quotes, commas and brackets.'); }
   }
   const value = object(input, '$');
