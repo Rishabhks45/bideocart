@@ -1,0 +1,70 @@
+import { createServer } from 'node:http';
+import { createReadStream } from 'node:fs';
+import { stat, realpath } from 'node:fs/promises';
+import { resolve, extname, sep } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { createVoiceService } from './voice.mjs';
+import { encodeSceneMp4, readWebm } from './scene-mp4.mjs';
+
+const port = Number(process.env.BIDEOCART_PORT ?? 17848);
+const address = '127.0.0.1';
+const origin = 'http://' + address + ':' + port;
+const published = await realpath(resolve(process.argv[2] ?? 'dist/wwwroot')).catch(() => null);
+if (!published || !await stat(resolve(published, 'index.html')).then(x => x.isFile()).catch(() => false)) {
+  console.error('Publish Bideocart first and pass its wwwroot folder to the server.');
+  process.exit(1);
+}
+const service = createVoiceService(process.env.ELEVENLABS_API_KEY);
+const types = { '.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.wasm':'application/wasm','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.ico':'image/x-icon','.woff2':'font/woff2' };
+const sendJson = (res, status, body) => res.writeHead(status, { 'content-type':'application/json', 'cache-control':'no-store' }).end(JSON.stringify(body));
+async function json(req) {
+  if (!req.headers['content-type']?.startsWith('application/json')) throw Object.assign(new Error('Use application/json.'), {status:415});
+  const blocks = [];
+  let size = 0;
+  for await (const part of req) { size += part.length; if (size > 8192) throw Object.assign(new Error('Request is too large.'), {status:413}); blocks.push(part); }
+  try { return JSON.parse(Buffer.concat(blocks).toString()); } catch { throw Object.assign(new Error('Invalid JSON.'), {status:400}); }
+}
+let generating = false;
+let encoding = false;
+createServer(async (req,res) => {
+  res.setHeader('X-Content-Type-Options','nosniff');
+  if(req.headers.host !== address + ':' + port) return sendJson(res,403,{error:'Use the local studio address.'});
+  try {
+    const pathname = new URL(req.url,origin).pathname;
+    if (pathname.startsWith('/api/')) {
+      if (req.headers.origin && req.headers.origin !== origin) return sendJson(res,403,{error:'Only the local studio can call this API.'});
+      if (pathname === '/api/voice/status' && req.method === 'GET') return sendJson(res,200,{configured:service.configured});
+      if (req.method !== 'POST' || req.headers.origin !== origin) return sendJson(res,403,{error:'Use the local studio for voice requests.'});
+      if (pathname === '/api/render/scene-mp4') {
+        if (encoding) return sendJson(res,429,{error:'Another scene is encoding.'});
+        encoding = true;
+        try {
+          const mp4=await encodeSceneMp4(await readWebm(req));
+          res.writeHead(200,{'content-type':'video/mp4','cache-control':'no-store'}).end(mp4);
+        } finally { encoding = false; }
+        return;
+      }
+      if (pathname === '/api/voice/test') { await service.test(); return sendJson(res,200,{connected:true}); }
+      if (pathname === '/api/voice/line') {
+        if (generating) return sendJson(res,429,{error:'A line is already generating.'});
+        generating = true;
+        try { const mp3 = await service.synthesize(await json(req)); res.writeHead(200,{'content-type':'audio/mpeg','cache-control':'no-store'}).end(mp3); }
+        finally { generating = false; }
+        return;
+      }
+      return sendJson(res,404,{error:'Unknown voice operation.'});
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res,405,{error:'Method not allowed.'});
+    const requested = resolve(published, '.' + decodeURIComponent(pathname === '/' ? '/index.html' : pathname));
+    const file = await realpath(requested).catch(() => null);
+    if (!file?.startsWith(published + sep) || !await stat(file).then(x=>x.isFile()).catch(()=>false))
+      return sendJson(res,404,{error:'Not found.'});
+    const ct=types[extname(file)] ?? 'application/octet-stream';
+    res.writeHead(200,{'content-type':ct});
+    if (req.method === 'HEAD') return res.end();
+    await pipeline(createReadStream(file),res);
+  } catch (e) {
+    if (!res.headersSent) sendJson(res,e.status ?? 500,{error:e.status ? e.message : 'The local studio could not complete the request.'});
+    else res.end();
+  }
+}).listen(port,address,()=>console.log('Bideocart Studio:',origin));

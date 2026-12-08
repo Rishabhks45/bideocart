@@ -1,0 +1,136 @@
+import { expect, test } from '@playwright/test';
+function wave() {
+    const rate=8000, count=rate*2;
+    const b=Buffer.alloc(44+count*2);
+    b.write('RIFF'); b.writeUInt32LE(b.length-8,4); b.write('WAVEfmt ',8);
+    b.writeUInt32LE(16,16); b.writeUInt16LE(1,20); b.writeUInt16LE(1,22);
+    b.writeUInt32LE(rate,24); b.writeUInt32LE(rate*2,28);
+    b.writeUInt16LE(2,32); b.writeUInt16LE(16,34); b.write('data',36); b.writeUInt32LE(count*2,40);
+    for(let i=0;i<count;i++) b.writeInt16LE(Math.round(3000*Math.sin(i*2*Math.PI*220/rate)),44+i*2);
+    return b;
+}
+test('maps three voices, plays without recharging, and regenerates only the selected line',async({page})=>{
+    const calls: Array<{voiceId:string,text:string}>=[]; const audio=wave();
+    await page.route('**/api/voice/test', route=>route.fulfill({json:{connected:true}}));
+    await page.route('**/api/voice/line', async route=>{
+        calls.push(route.request().postDataJSON());
+        await route.fulfill({contentType:'audio/wav',body:audio});
+    });
+    await page.goto('/');
+    await page.getByRole('button',{name:'Next: Story'}).click();
+    await page.getByRole('button',{name:'Try the Hindi dialogue sample'}).click();
+    await page.getByText('ElevenLabs settings',{exact:true}).click();
+    await page.getByRole('button',{name:'Test connection'}).click();
+    await expect(page.getByText('ElevenLabs connected.',{exact:true})).toBeVisible();
+    for(const [i,name] of ['Storyteller','Sudha','Chander'].entries()) {
+        const field=page.getByLabel('Voice ID for '+name);
+        await field.fill('voice-'+i); await field.blur();
+    }
+    await page.getByText('The veranda (3 lines)').click();
+    for(const line of [2,3,4]) {
+        await page.getByRole('button',{name:'Generate line '+line,exact:true}).click();
+        await expect(page.getByText('Line '+line+' is ready to play.',{exact:true})).toBeVisible();
+    }
+    expect(calls.map(x=>x.voiceId)).toEqual(['voice-0','voice-1','voice-2']);
+    expect(calls[1].text).toMatch(/चंदर/);
+    await page.getByRole('button',{name:'Play line 3',exact:true}).click();
+    await expect.poll(()=>page.locator('audio').first().evaluate((a:HTMLAudioElement)=>a.currentTime)).toBeGreaterThan(0);
+    expect(calls).toHaveLength(3);
+    await page.getByRole('button',{name:'Regenerate line 3',exact:true}).click();
+    await expect(page.getByText('Line 3 is ready to play.',{exact:true})).toBeVisible();
+    expect(calls.map(x=>x.voiceId)).toEqual(['voice-0','voice-1','voice-2','voice-1']);
+    await expect(page.getByRole('button',{name:'Play line 2',exact:true})).toBeEnabled();
+    const field=page.getByLabel('Voice ID for Sudha');
+    await field.fill('voice-new'); await field.blur();
+    await expect(page.getByRole('button',{name:'Play line 3',exact:true})).toBeDisabled();
+    await expect(page.getByRole('button',{name:'Play line 4',exact:true})).toBeEnabled();
+});
+
+test('scene timeline schedules actual audio into separate lanes without more API calls',async({page})=>{
+    await page.addInitScript(() => {
+        const start = AudioBufferSourceNode.prototype.start;
+        AudioBufferSourceNode.prototype.start = function(when = 0, offset = 0, duration?: number) {
+            const target = document.documentElement;
+            const captured = JSON.parse(target.dataset.scheduled ?? '[]');
+            captured.push([when, this.buffer?.duration]);
+            target.dataset.scheduled = JSON.stringify(captured);
+            if (duration === undefined) return start.call(this,when,offset);
+            return start.call(this,when,offset,duration);
+        };
+    });
+    let requests=0;
+    const audio=wave();
+    await page.route('**/api/voice/line', route=>{ requests++; return route.fulfill({contentType:'audio/wav',body:audio}); });
+    await page.goto('/');
+    await page.getByRole('button',{name:'Next: Story'}).click();
+    await page.getByRole('button',{name:'Try the Hindi dialogue sample'}).click();
+    const timeline=page.getByRole('region',{name:'Scene timeline'});
+    await expect(timeline.getByTestId('timeline-summary')).toContainText('3 line(s) awaiting audio');
+    await expect(timeline.getByRole('button',{name:'Play timeline'})).toBeDisabled();
+    for(const [i,name] of ['Storyteller','Sudha','Chander'].entries()) {
+        const field=page.getByLabel('Voice ID for '+name);
+        await field.fill('voice-'+i); await field.blur();
+    }
+    await page.getByText('The veranda (3 lines)').click();
+    for(const line of [2,3,4]) {
+        await page.getByRole('button',{name:'Generate line '+line,exact:true}).click();
+        await expect(page.getByText('Line '+line+' is ready to play.',{exact:true})).toBeVisible();
+    }
+    await expect(timeline.getByTestId('timeline-summary')).toHaveText('Scene duration: 6.30 s');
+    await expect(timeline.getByRole('row',{name:/Storyteller/})).toContainText('Narrator');
+    await expect(timeline.getByRole('row',{name:/Sudha/})).toContainText('2.15 s');
+    await expect(timeline.getByRole('row',{name:/Chander/})).toContainText('4.30 s');
+    await timeline.getByRole('button',{name:'Play timeline'}).click();
+    const progress = timeline.getByRole('progressbar');
+    await expect.poll(()=>progress.evaluate(p=>(p as HTMLProgressElement).value)).toBeGreaterThan(0);
+    const scheduled = await page.locator('html').getAttribute('data-scheduled');
+    expect(scheduled).not.toBeNull();
+    const starts = JSON.parse(scheduled!);
+    expect(starts).toHaveLength(3);
+    expect(starts.map((a:number[])=>a[1])).toEqual([2,2,2]);
+    expect(starts[1][0] - starts[0][0]).toBeCloseTo(2.15);
+    expect(starts[2][0] - starts[0][0]).toBeCloseTo(4.30);
+    expect(requests).toBe(3);
+    await timeline.getByRole('button',{name:'Stop timeline'}).click();
+    await expect.poll(()=>progress.evaluate(p=>(p as HTMLProgressElement).value)).toBe(0);
+});
+
+test('vertical illustrated stage only opens the currently speaking character mouth',async({page},info)=>{
+    const sample=wave();
+    await page.route('**/api/voice/line', route=>route.fulfill({contentType:'audio/wav',body:sample}));
+    await page.goto('/');
+    await page.getByRole('button',{name:'Next: Story'}).click();
+    await page.getByRole('button',{name:'Try the Hindi dialogue sample'}).click();
+    const stage=page.locator('.veranda-stage');
+    const sudha=stage.locator('[data-mouth=sudha]');
+    const chander=stage.locator('[data-mouth=chander]');
+    await expect(stage).toBeVisible();
+    const bounds=await stage.boundingBox();
+    expect(bounds!.width/bounds!.height).toBeCloseTo(9/16,2);
+    for(const [i,name] of ['Storyteller','Sudha','Chander'].entries()) {
+        const field=page.getByLabel('Voice ID for '+name);
+        await field.fill('voice-'+i); await field.blur();
+    }
+    await page.getByText('The veranda (3 lines)').click();
+    for(const line of [2,3,4]) {
+        await page.getByRole('button',{name:'Generate line '+line,exact:true}).click();
+        await expect(page.getByText('Line '+line+' is ready to play.',{exact:true})).toBeVisible();
+    }
+    const timeline=page.getByRole('region',{name:'Scene timeline'});
+    await timeline.getByRole('button',{name:'Play timeline'}).click();
+    const progress=timeline.getByRole('progressbar');
+    await expect.poll(()=>progress.evaluate(p=>(p as HTMLProgressElement).value)).toBeGreaterThan(.1);
+    await expect(stage).toHaveAttribute('data-active-actor','none');
+    await expect(sudha).toHaveAttribute('data-open','false');
+    await expect(chander).toHaveAttribute('data-open','false');
+    await expect(stage).toHaveAttribute('data-active-actor','sudha');
+    await expect(sudha).toHaveAttribute('data-open','true');
+    await expect(chander).toHaveAttribute('data-open','false');
+    await stage.screenshot({path:info.outputPath('veranda-preview.png')});
+    await expect(stage).toHaveAttribute('data-active-actor','chander');
+    await expect(sudha).toHaveAttribute('data-open','false');
+    await expect(chander).toHaveAttribute('data-open','true');
+    await timeline.getByRole('button',{name:'Stop timeline'}).click();
+    await expect(stage).toHaveAttribute('data-active-actor','none');
+    await expect(chander).toHaveAttribute('data-open','false');
+});

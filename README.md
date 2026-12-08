@@ -32,3 +32,63 @@ npm run test:browser
 Set `BIDEOCART_BROWSER` to an installed Chromium executable if needed. For an independent actual Chromium encoder check, run `node tests/browser/story-module-smoke.mjs` after the npm build with Chromium, ffmpeg and ffprobe installed. Optional variables: `CHROMIUM_PATH`, `STORY_EVIDENCE`. This check exercises rejected inputs, three scene/speaker states and a recorded video.
 
 Next: native scene editing, optional voice import and speaker alignment, richer character anatomy and acting, and a repeatable side-by-side visual benchmark. No objective superiority over the reference is claimed yet.
+
+## Dialogue script review
+
+In **Story → Dialogue script**, paste a chapter or import a UTF-8 .txt file:
+
+    # Scene 1: The veranda
+    Storyteller: फिर सुधा बोलती है…
+    Sudha: चंदर, एक बात बोलें?
+    Chander: हाँ, बोलो।
+
+The review shows scenes, speakers and dialogue without replacing the JSON storyboard preview. Narrator aliases map to one off-screen narrator. Review does not generate audio or video.
+
+## ElevenLabs voice previews (local)
+
+The API key lives in the local studio server environment, not in the browser.
+Set `ELEVENLABS_API_KEY` in your shell or secret manager; do not commit it.
+With Node 20+ and the SDK, run:
+
+    npm ci
+    npm run build
+    npm test
+    dotnet publish src/Bideocart.Web -c Release -o dist
+    node server/local-studio.mjs dist/wwwroot
+
+Open http://127.0.0.1:17848. In **Story → Review scenes → Cast & Voices**,
+enter a voice ID for each speaker and use **ElevenLabs settings → Test connection**.
+**Generate** and **Regenerate** send that single line to ElevenLabs and can use
+credits. **Play** reuses the generated audio in this tab without a provider request.
+No voice IDs or audio clips persist on reload. This bridge is for loopback use
+only; do not expose it publicly. Timeline audio and lip-sync are separate steps.
+
+Provider API: https://elevenlabs.io/docs/api-reference/text-to-speech/convert
+
+## Audio-driven scene timeline
+
+After generating the lines, select a scene in **Scene timeline**. The actual
+decoded audio lengths determine the clip positions, with a 150 ms gap between
+lines. Narration and character dialogue display on separate tracks. Missing
+clips are marked as pending rather than assigned guessed timings. **Play timeline**
+plays the selected scene locally and does not make more ElevenLabs requests.
+This is an audio timeline; the V1 character renderer and export are not driven
+by these clips yet.
+
+### Illustrated Sudha and Chander preview
+
+A scene containing both Sudha and Chander shows its 9:16 illustrated veranda.
+The two characters reuse the same vector designs. Timeline playback moves only
+the mouth of the currently audible mapped character. The off-screen narrator,
+other speakers, and inter-line gaps leave both mouths closed. This first pass
+uses actual audio loudness, not Hindi phoneme alignment or photorealistic
+acting. It does not replace the existing JSON renderer. The separate test export is below.
+
+### Veranda test scene MP4
+
+With FFmpeg (libx264 and AAC) on PATH, start the loopback studio as above.
+Generate every line for the illustrated Sudha–Chander scene and choose
+**Export scene MP4**. Keep the browser tab visible during the capture. The
+browser sends its WebM capture only to the local studio, which encodes
+720×1280 H.264/AAC MP4. This does not send new ElevenLabs requests. This export
+is for one illustrated scene up to 60 seconds, not the full film.

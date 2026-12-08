@@ -29,3 +29,23 @@
 .myth-ratios{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.myth-ratios button{display:grid;text-align:left}
 .myth-editor>.myth-error,.myth-editor>.myth-status{padding:10px;margin:0 16px 14px;border-radius:7px;background:#262137;overflow-wrap:anywhere}
 @media(max-width:800px){.myth-layout{grid-template-columns:1fr}.myth-heading{text-align:left;justify-content:flex-start}.myth-stage-frame,.myth-placeholder{min-height:230px}}
+.myth-cast{border:1px solid #475569;border-radius:.5rem;margin:1rem 0;padding:.75rem}
+.myth-cast legend{padding:0 .5rem;font-weight:650}
+.myth-cast-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));gap:.75rem}
+.myth-cast-grid label{display:grid;gap:.375rem;min-width:0}
+.myth-cast-grid input{min-width:0;width:100%;border:1px solid #475569;border-radius:.375rem;padding:.5rem;background:#0f172a;color:#f8fafc}
+.myth-voice-line{padding:.5rem 0;display:flex;gap:.75rem;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.myth-timeline{border:1px solid #475569;border-radius:.5rem;padding:.75rem;margin-top:1rem}
+.myth-timeline-lane{display:grid;grid-template-columns:6.5rem minmax(0,1fr);align-items:center;gap:.5rem;margin:.4rem 0}
+.myth-timeline-bar{height:1.7rem;background:#0f172a;border:1px solid #475569;border-radius:.3rem;position:relative;overflow:hidden}
+.myth-track-clip{position:absolute;inset-block:0;border-radius:.2rem;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:.2rem .3rem;font-size:.75rem}
+.myth-track-narrator{background:#334155;color:#fff}
+.myth-track-character{background:#4338ca;color:#fff}
+.myth-timeline-table{width:100%;table-layout:fixed;margin:.6rem 0;font-size:.82rem;text-align:left}
+.myth-timeline-table th,.myth-timeline-table td{padding:.28rem .2rem;border-bottom:1px solid #475569;overflow-wrap:anywhere}
+.myth-timeline progress{width:100%;margin-top:.5rem;accent-color:#818cf8}
+.myth-veranda{max-width:20rem;margin:1rem auto 0}
+.myth-veranda h4{display:flex;justify-content:space-between;align-items:center}
+.myth-veranda h4 span{font-size:.75rem;border:1px solid #475569;border-radius:.3rem;padding:.1rem .4rem}
+.veranda-stage{overflow:hidden;aspect-ratio:9/16;border-radius:.55rem;border:1px solid #6b6359}
+.veranda-stage svg{width:100%;height:100%;display:block}

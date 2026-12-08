@@ -37,11 +37,12 @@ function dimensions(ratio: Ratio, quality: number) {
     return r<=1 ? {width:quality,height:even(quality/r)} : {width:even(quality*r),height:quality};
 }
 
-export async function readScriptFile(input: HTMLInputElement) {
+export async function readScriptFile(input: HTMLInputElement, extension = ".json") {
     const f=input.files?.[0];
     if (!f) return null;
     try {
-        if(f.size>1_000_000) throw new Error('Choose a JSON file smaller than 1 MB.');
+        if(!f.name.toLowerCase().endsWith(extension)) throw new Error('Choose a ' + extension + ' script file.');
+        if(f.size>1_000_000) throw new Error('Choose a script file smaller than 1 MB.');
         return await f.text();
     } finally { input.value=''; }
 }

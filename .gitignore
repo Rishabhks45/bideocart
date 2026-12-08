@@ -6,3 +6,10 @@ playwright-report/
 dist/
 src/Bideocart.Web/wwwroot/css/app.css
 src/Bideocart.Web/wwwroot/js/character.js
+src/Bideocart.Web/wwwroot/js/script-intake.js
+
+.env
+src/Bideocart.Web/wwwroot/js/voice-preview.js
+src/Bideocart.Web/wwwroot/js/dialogue-timeline.js
+src/Bideocart.Web/wwwroot/js/veranda-actors.js
+src/Bideocart.Web/wwwroot/js/veranda-export.js

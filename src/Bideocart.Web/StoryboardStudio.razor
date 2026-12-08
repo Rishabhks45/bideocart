@@ -55,12 +55,120 @@
       </div>
       <div class="myth-pane" hidden="@(step != 1)">
         <h3>Load your story</h3>
-        <p>Paste a Bideocart storyboard, import a JSON file, or start with the Hindi example.</p>
+        <p>Paste or import a dialogue script to review scenes and speakers, or load an existing storyboard JSON for the animation preview.</p>
         <div class="myth-actions">
           <button type="button" @onclick="CopyPrompt" disabled="@(!ready || busy)">Copy script prompt</button>
           <button type="button" id="sample-story" disabled="@(!ready || busy)" @onclick="LoadSample">Load Hindi example</button>
         </div>
         <details><summary>View script prompt</summary><pre class="myth-prompt">@ScriptPrompt</pre></details>
+        <section aria-label="Dialogue script intake">
+          <h4>Dialogue script</h4>
+          <p class="myth-muted">Start each scene with <code># Scene 1: Title</code>, then write one <code>Speaker: dialogue</code> per line.</p>
+          <label for="dialogue-input">Paste your script</label>
+          <textarea id="dialogue-input" disabled="@voiceBusy" value="@dialogueScript" @oninput="ChangeDialogue" rows="7" maxlength="250000" spellcheck="false" placeholder="Paste your script here"></textarea>
+          <label class="myth-file">Import text script<input type="file" accept=".txt,text/plain" @ref="dialogueFile" disabled="@(!ready || busy || voiceBusy)" @onchange="UploadDialogue" /></label>
+          <div class="myth-actions">
+            <button type="button" class="myth-main-button" disabled="@(!ready || busy || voiceBusy || string.IsNullOrWhiteSpace(dialogueScript))" @onclick="ReviewDialogue">Review scenes</button>
+            <button type="button" disabled="@(!ready || busy || voiceBusy)" @onclick="LoadDialogueExample">Try the Hindi dialogue sample</button>
+          </div>
+          @if (dialogueError is not null) { <p class="myth-error" role="alert">@dialogueError</p> }
+          @if (scriptDraft is not null)
+          {
+            <p role="status">@scriptDraft.Scenes.Count scene(s) · @scriptDraft.Speakers.Count speaker(s) · @scriptDraft.LineCount line(s)</p>
+            <fieldset class="myth-cast" disabled="@voiceBusy">
+              <legend>Cast &amp; Voices</legend>
+              <p class="myth-muted">One ElevenLabs voice ID per speaker, shared across all scenes in this draft.</p>
+              <div class="myth-cast-grid">
+                @foreach (var speaker in scriptDraft.Speakers)
+                {
+                  <label>
+                    <span>@speaker.Name · @(speaker.Role == "narrator" ? "Off-screen narrator" : "Character")</span>
+                    <input autocomplete="off" spellcheck="false" aria-label="@("Voice ID for " + speaker.Name)" value="@SpeakerVoice(speaker)" maxlength="80" @onchange="e => SetSpeakerVoice(speaker, e)" />
+                  </label>
+                }
+              </div>
+              <details><summary>ElevenLabs settings</summary>
+                <p class="myth-muted">Set <code>ELEVENLABS_API_KEY</code> on the local studio server. The key is not stored in this editor.</p>
+                <button type="button" disabled="@voiceBusy" @onclick="TestVoice">Test connection</button>
+              </details>
+            </fieldset>
+            @foreach (var draftScene in scriptDraft.Scenes)
+            {
+              <details><summary>@draftScene.Title (@draftScene.Cues.Count lines)</summary>
+                <ol class="myth-warnings">
+                @foreach (var cue in draftScene.Cues)
+                {
+                  var speaker = scriptDraft.Speakers.First(s => s.Id == cue.SpeakerId);
+                  var hasAudio = readyLines.Contains(cue.SourceLine);
+                  <li class="myth-voice-line">
+                    <span><strong>@speaker.Name:</strong> @cue.Text</span>
+                    <span class="myth-actions">
+                      <button type="button" disabled="@(voiceBusy || !hasAudio)" aria-label="@($"Play line {cue.SourceLine}")" @onclick="() => PlayVoice(speaker, cue)">Play</button>
+                      <button type="button" disabled="@(voiceBusy || string.IsNullOrWhiteSpace(SpeakerVoice(speaker)))" aria-label="@($"{(hasAudio ? "Regenerate" : "Generate")} line {cue.SourceLine}")" @onclick="() => GenerateVoice(speaker, cue)">@(hasAudio ? "Regenerate" : "Generate")</button>
+                    </span>
+                  </li>
+                }
+                </ol>
+              </details>
+            }
+            <section class="myth-timeline" aria-label="Scene timeline">
+              <h4>Scene timeline</h4>
+              <label for="dialogue-timeline-scene">Scene</label>
+              <select id="dialogue-timeline-scene" value="@timelineSceneId" @onchange="ChangeTimelineScene" disabled="@voiceBusy">
+                @foreach (var scene in scriptDraft.Scenes) { <option value="@scene.Id">@scene.Title</option> }
+              </select>
+              @if (sceneTimeline is not null)
+              {
+                <p data-testid="timeline-summary">
+                  @if (sceneTimeline.Duration is double seconds) { <text>Scene duration: @Seconds(seconds)</text> }
+                  else { <text>@sceneTimeline.PendingCount line(s) awaiting audio. Final timing is not available yet.</text> }
+                </p>
+                @if (sceneTimeline.Duration is double total && total > 0)
+                {
+                  @foreach (var lane in TimelineLanes)
+                  {
+                    <div class="myth-timeline-lane">
+                      <span>@lane.Label</span>
+                      <div class="myth-timeline-bar" aria-hidden="true">
+                        @foreach (var clip in sceneTimeline.Cues.Where(c => c.Lane == lane.Id))
+                        {
+                          <span class="@($"myth-track-clip myth-track-{lane.Id}")" style="@ClipStyle(clip,total)" title="@clip.Speaker">@clip.Speaker</span>
+                        }
+                      </div>
+                    </div>
+                  }
+                }
+                <table class="myth-timeline-table">
+                  <thead><tr><th scope="col">Speaker</th><th scope="col">Track</th><th scope="col">Start</th><th scope="col">Duration</th></tr></thead>
+                  <tbody>
+                  @foreach (var clip in sceneTimeline.Cues)
+                  {
+                    <tr><th scope="row">@clip.Speaker</th><td>@(clip.Lane == "narrator" ? "Narrator" : "Characters")</td><td>@Seconds(clip.Start)</td><td>@Seconds(clip.Duration)</td></tr>
+                  }
+                  </tbody>
+                </table>
+              }
+              <div class="myth-actions">
+                <button type="button" disabled="@(voiceBusy || sceneTimeline?.Duration is null)" @onclick="PlaySceneTimeline">Play timeline</button>
+                <button type="button" @onclick="StopSceneTimeline">Stop timeline</button>
+              </div>
+              <progress aria-label="Timeline playback progress" @ref="sceneProgress" value="0" max="1"></progress>
+              @if (HasVerandaCast)
+              {
+                <section aria-label="Veranda character preview" class="myth-veranda">
+                  <h4>Veranda preview <span>9:16</span></h4>
+                  <VerandaStage @ref="verandaStage" />
+                  <button type="button" disabled="@(voiceBusy || sceneTimeline?.Duration is null or > 60)" @onclick="ExportVeranda">Export scene MP4</button>
+                  <p class="myth-muted">Illustrated cast for Sudha and Chander. Play the timeline to preview speaker-only mouth motion.</p>
+                </section>
+              }
+            </section>
+          }
+          <audio controls preload="none" @ref="lineAudio" hidden="@(voicePreviewLabel is null)"></audio>
+          @if (voicePreviewLabel is not null) { <p role="status">@voicePreviewLabel</p> }
+          @if (voiceStatus is not null) { <p role="status">@voiceStatus</p> }
+          @if (voiceError is not null) { <p role="alert" class="myth-error">@voiceError</p> }
+        </section>
         <label for="story-json">Storyboard JSON</label>
         <textarea id="story-json" @bind="json" @bind:event="oninput" rows="11" maxlength="250000" spellcheck="false" placeholder="Paste your Bideocart storyboard JSON"></textarea>
         <label class="myth-file">Upload storyboard JSON<input type="file" accept=".json,application/json" @ref="scriptFile" disabled="@(!ready || busy)" @onchange="UploadScript" /></label>
@@ -111,6 +219,92 @@
 @code {
     private ElementReference stage;
     private ElementReference scriptFile;
+    private ElementReference dialogueFile;
+    private IJSObjectReference? intake;
+    private IJSObjectReference? voicePreview;
+    private ElementReference lineAudio;
+    private ElementReference sceneProgress;
+    private VerandaStage? verandaStage;
+    private static readonly string[] SudhaNames = ["Sudha", "सुधा"];
+    private static readonly string[] ChanderNames = ["Chander", "Chandar", "Chandra", "चंदर", "चन्दर", "चंद्र"];
+    private bool HasVerandaCast =>
+        sceneTimeline?.Cues.Any(c => c.Lane == "character" && SudhaNames.Contains(c.Speaker, StringComparer.OrdinalIgnoreCase)) == true &&
+        sceneTimeline?.Cues.Any(c => c.Lane == "character" && ChanderNames.Contains(c.Speaker, StringComparer.OrdinalIgnoreCase)) == true;
+    private string? timelineSceneId;
+    private SceneTimeline? sceneTimeline;
+    private sealed record TimelineInput(int Line, string Lane, string Speaker);
+    private sealed record SceneTimeline(List<TimelineCue> Cues, double? Duration, int PendingCount);
+    private sealed record TimelineCue(int Line, string Lane, string Speaker, double? Duration, double? Start, double? End);
+    private static readonly (string Id, string Label)[] TimelineLanes = [("narrator", "Narrator"), ("character", "Characters")];
+
+    private static string Seconds(double? value) => value is double seconds ? Num(seconds) + " s" : "—";
+    private static string ClipStyle(TimelineCue cue, double total) =>
+        $"left:{Num((cue.Start ?? 0) / total * 100)}%;width:{Num((cue.Duration ?? 0) / total * 100)}%";
+
+    private TimelineInput[] TimelineInputs()
+    {
+        var scene = scriptDraft?.Scenes.FirstOrDefault(s => s.Id == timelineSceneId);
+        if (scriptDraft is null || scene is null) return [];
+        var cast = scriptDraft.Speakers.ToDictionary(s => s.Id);
+        return scene.Cues.Select(c => new TimelineInput(c.SourceLine, cast[c.SpeakerId].Role, cast[c.SpeakerId].Name)).ToArray();
+    }
+
+    private async Task RefreshTimeline()
+    {
+        var inputs = TimelineInputs();
+        sceneTimeline = voicePreview is not null && inputs.Length != 0
+            ? await voicePreview.InvokeAsync<SceneTimeline>("getSceneTimeline", (object)inputs) : null;
+    }
+
+    private async Task ChangeTimelineScene(ChangeEventArgs args)
+    {
+        await StopSceneTimeline();
+        timelineSceneId = args.Value?.ToString();
+        await RefreshTimeline();
+    }
+
+    private async Task PlaySceneTimeline()
+    {
+        if (voicePreview is null || voiceBusy || sceneTimeline?.Duration is null) return;
+        voiceBusy = true; voiceError = null; voicePreviewLabel = null; selectedVoiceLine = null;
+        try { await voicePreview.InvokeVoidAsync("playTimeline", sceneProgress, TimelineInputs(), HasVerandaCast ? verandaStage?.Root : null); }
+        catch (JSException ex) { voiceError = FirstLine(ex.Message); }
+        finally { voiceBusy = false; }
+    }
+
+    private async Task ExportVeranda()
+    {
+        if (voicePreview is null || verandaStage is null || voiceBusy || sceneTimeline?.Duration is null or > 60) return;
+        voiceBusy = true; voiceError = null; voicePreviewLabel = null;
+        voiceStatus = "Recording and encoding the scene. Keep this tab open.";
+        try
+        {
+            await voicePreview.InvokeAsync<long>("exportVerandaScene", verandaStage.Root, TimelineInputs());
+            voiceStatus = "Scene MP4 downloaded.";
+        }
+        catch (JSException ex) { voiceStatus = null; voiceError = FirstLine(ex.Message); }
+        finally { voiceBusy = false; }
+    }
+
+    private async Task StopSceneTimeline()
+    {
+        if (voicePreview is not null) await voicePreview.InvokeVoidAsync("stopTimeline");
+    }
+
+    private readonly Dictionary<string, string> voiceIds = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<int> readyLines = [];
+    private int? selectedVoiceLine;
+    private bool voiceBusy;
+    private string? voiceStatus;
+    private string? voiceError;
+    private string? voicePreviewLabel;
+    private string dialogueScript = "";
+    private string? dialogueError;
+    private ScriptDraft? scriptDraft;
+    private sealed record ScriptDraft(List<ScriptScene> Scenes, List<ScriptSpeaker> Speakers, int LineCount);
+    private sealed record ScriptScene(string Id, string Title, List<ScriptCue> Cues);
+    private sealed record ScriptSpeaker(string Id, string Name, string Role);
+    private sealed record ScriptCue(string SpeakerId, string Text, int SourceLine);
     private ElementReference voiceFile;
     private int step;
     private string theme = "classic";
@@ -156,10 +350,120 @@
         {
             story = await JS.InvokeAsync<IJSObjectReference>("import", "./js/story.js");
             renderer = await JS.InvokeAsync<IJSObjectReference>("import", "./js/studio.js");
+            intake = await JS.InvokeAsync<IJSObjectReference>("import", "./js/script-intake.js");
+            voicePreview = await JS.InvokeAsync<IJSObjectReference>("import", "./js/voice-preview.js");
             ready = true;
         }
         catch (JSException) { error = "The storyboard engine did not start. Reload the page after building the client assets."; }
         await InvokeAsync(StateHasChanged);
+    }
+
+    private static string SpeakerKey(ScriptSpeaker speaker) => speaker.Role == "narrator" ? "#narrator" : speaker.Name;
+    private string SpeakerVoice(ScriptSpeaker speaker) => voiceIds.GetValueOrDefault(SpeakerKey(speaker), "");
+    private async Task SetSpeakerVoice(ScriptSpeaker speaker, ChangeEventArgs args)
+    {
+        if (voiceBusy) return;
+        var voice = args.Value?.ToString()?.Trim() ?? "";
+        if (voice == SpeakerVoice(speaker)) return;
+        voiceIds[SpeakerKey(speaker)] = voice;
+        var affected = scriptDraft?.Scenes.SelectMany(s => s.Cues).Where(c => c.SpeakerId == speaker.Id).Select(c => c.SourceLine).ToArray() ?? [];
+        foreach (var line in affected) readyLines.Remove(line);
+        if (selectedVoiceLine is int selected && affected.Contains(selected)) { voicePreviewLabel = null; selectedVoiceLine = null; }
+        if (voicePreview is not null) await voicePreview.InvokeVoidAsync("discardLines", (object)affected);
+        await RefreshTimeline();
+    }
+
+    private async Task TestVoice()
+    {
+        if (voicePreview is null || voiceBusy) return;
+        voiceBusy = true; voiceStatus = null; voiceError = null;
+        try
+        {
+            if (await voicePreview.InvokeAsync<bool>("testVoiceConnection")) voiceStatus = "ElevenLabs connected.";
+        }
+        catch (JSException ex) { voiceError = FirstLine(ex.Message); }
+        finally { voiceBusy = false; }
+    }
+
+    private async Task GenerateVoice(ScriptSpeaker speaker, ScriptCue cue)
+    {
+        if (voicePreview is null || voiceBusy || string.IsNullOrWhiteSpace(SpeakerVoice(speaker))) return;
+        voiceBusy = true; voiceStatus = "Generating line " + cue.SourceLine + "…"; voiceError = null;
+        try
+        {
+            await voicePreview.InvokeVoidAsync("generateLine", cue.SourceLine, SpeakerVoice(speaker), cue.Text);
+            if (selectedVoiceLine == cue.SourceLine) { voicePreviewLabel = null; selectedVoiceLine = null; }
+            readyLines.Add(cue.SourceLine);
+            await RefreshTimeline();
+            voiceStatus = "Line " + cue.SourceLine + " is ready to play.";
+        }
+        catch (JSException ex) { voiceStatus = null; voiceError = FirstLine(ex.Message); }
+        finally { voiceBusy = false; }
+    }
+
+    private async Task PlayVoice(ScriptSpeaker speaker, ScriptCue cue)
+    {
+        if (voicePreview is null || voiceBusy || !readyLines.Contains(cue.SourceLine)) return;
+        voiceBusy = true; voiceError = null;
+        try
+        {
+            voicePreviewLabel = speaker.Name + " · Line " + cue.SourceLine;
+            selectedVoiceLine = cue.SourceLine;
+            await voicePreview.InvokeVoidAsync("playLine", lineAudio, cue.SourceLine);
+        }
+        catch (JSException ex) { voicePreviewLabel = null; voiceError = FirstLine(ex.Message); }
+        finally { voiceBusy = false; }
+    }
+
+    private async Task ResetVoicePreviews()
+    {
+        readyLines.Clear();
+        sceneTimeline = null;
+        selectedVoiceLine = null;
+        voiceStatus = null; voiceError = null; voicePreviewLabel = null;
+        if (voicePreview is not null) await voicePreview.InvokeVoidAsync("clearVoicePreviews");
+    }
+
+    private async Task ChangeDialogue(ChangeEventArgs args)
+    {
+        dialogueScript = args.Value?.ToString() ?? "";
+        scriptDraft = null;
+        sceneTimeline = null;
+        dialogueError = null;
+        if (readyLines.Count != 0) await ResetVoicePreviews();
+    }
+
+    private async Task ReviewDialogue()
+    {
+        if (intake is null || busy || voiceBusy) return;
+        scriptDraft = null;
+        dialogueError = null;
+        try
+        {
+            scriptDraft = await intake.InvokeAsync<ScriptDraft>("reviewScript", dialogueScript);
+            if (!scriptDraft.Scenes.Any(c => c.Id == timelineSceneId)) timelineSceneId = scriptDraft.Scenes.First().Id;
+            await RefreshTimeline();
+        }
+        catch (JSException ex) { dialogueError = FirstLine(ex.Message); }
+    }
+
+    private async Task LoadDialogueExample()
+    {
+        if (intake is null || busy || voiceBusy) return;
+        try { await ResetVoicePreviews(); dialogueScript = await intake.InvokeAsync<string>("sampleScript"); await ReviewDialogue(); }
+        catch (JSException ex) { dialogueError = FirstLine(ex.Message); }
+    }
+
+    private async Task UploadDialogue()
+    {
+        if (renderer is null || busy) return;
+        dialogueError = null;
+        try
+        {
+            var value = await renderer.InvokeAsync<string?>("readScriptFile", dialogueFile, ".txt");
+            if (value is not null) { await ResetVoicePreviews(); dialogueScript = value; await ReviewDialogue(); }
+        }
+        catch (JSException ex) { dialogueError = FirstLine(ex.Message); }
     }
 
     private async Task LoadSample()
@@ -310,6 +614,8 @@
         {
             if (renderer is not null) { await renderer.InvokeVoidAsync("unmount", stage); await renderer.DisposeAsync(); }
             if (story is not null) await story.DisposeAsync();
+            if (intake is not null) await intake.DisposeAsync();
+            if (voicePreview is not null) { await voicePreview.InvokeVoidAsync("disposeVoicePreviews"); await voicePreview.DisposeAsync(); }
         }
         catch (JSException) { }
     }
