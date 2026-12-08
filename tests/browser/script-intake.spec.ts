@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 test('paste and upload dialogue, review both scenes, and report invalid line numbers', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Next: Story' }).click();
+  await page.getByRole('button', { name: 'Add story' }).click();
   const section = page.getByRole('region', { name: 'Dialogue script intake' });
   const script = section.getByLabel('Paste your script');
   await script.fill('# Scene 1: The veranda\nStoryteller: फिर सुधा बोलती है…\nSudha: चंदर, एक बात बोलें?\nChander: हाँ, बोलो।');
@@ -29,6 +29,8 @@ test('paste and upload dialogue, review both scenes, and report invalid line num
   await section.getByRole('button', { name: 'Review scenes' }).click();
   await expect(section.getByRole('alert')).toContainText('Line 2: Use Speaker: dialogue.');
 
+  await page.getByText('Legacy JSON renderer',{exact:true}).click();
+  await page.getByRole('button',{name:'Next: Story'}).click();
   await page.getByRole('button', { name: 'Load Hindi example', exact: true }).click();
   await expect(page.locator('#story-stage canvas')).toBeVisible();
 });

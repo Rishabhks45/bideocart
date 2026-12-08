@@ -2,6 +2,218 @@
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 
+<section class="bc-shell" aria-label="Bideocart dialogue studio">
+  <header class="bc-top">
+    <div class="bc-brand"><svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true"><path d="M5 4 23 14 5 24Z" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><strong>Bideocart<span> Studio</span></strong></div>
+    <span class="bc-breadcrumb">Projects <span>/</span> <strong>@StudioTitle</strong></span>
+    <span class="bc-top-status">@(projectStatus is not null ? "Saved locally" : "Local workspace")</span>
+    <nav class="bc-top-nav" aria-label="Studio tools">
+      <button type="button" aria-pressed="@(studioView == "projects")" @onclick='() => SelectStudio("projects")'>Projects</button>
+      <button type="button" aria-pressed="@(studioView == "story")" @onclick='() => SelectStudio("story")'>Add story</button>
+      <button type="button" aria-pressed="@(studioView == "voices")" @onclick='() => SelectStudio("voices")'>Cast &amp; Voices</button>
+      <button type="button" aria-pressed="@(studioView == "editor")" @onclick='() => SelectStudio("editor")'>Studio</button>
+      <button type="button" class="bc-primary" aria-pressed="@(studioView == "export")" @onclick='() => SelectStudio("export")'>Export</button>
+    </nav>
+  </header>
+  <div class="bc-workspace" hidden="@(studioView != "editor")">
+    <div class="bc-grid">
+      <aside class="bc-scenes" aria-label="Chapters and scenes">
+        <div class="bc-panel-head"><h2>Chapters &amp; Scenes</h2><button type="button" aria-label="Add script or scene" @onclick='() => SelectStudio("story")'>+</button></div>
+        <p class="bc-kicker">CHAPTER 01 · SCRIPT</p>
+        @if (scriptDraft is not null)
+        {
+          @for (var n = 0; n < scriptDraft.Scenes.Count; n++)
+          {
+            var item = scriptDraft.Scenes[n];
+            <button type="button" class="bc-scene @(item.Id == timelineSceneId ? "bc-current" : "")" aria-pressed="@(item.Id == timelineSceneId)" disabled="@voiceBusy" @onclick="() => SelectScene(item.Id)">
+              <span class="bc-scene-number">@((n + 1).ToString("00"))</span><span>@item.Title</span>
+              @if (reviewedScenes.Contains(item.Id)) { <small title="Reviewed">✓</small> }
+            </button>
+          }
+        }
+        else { <p class="bc-hint">Add a script to list its scenes here.</p> }
+        <button type="button" class="bc-quiet" disabled="@(!ready || voiceBusy)" @onclick="LoadDialogueExample">Load Hindi example</button>
+      </aside>
+      <section class="bc-editor" aria-label="Dialogue editor">
+        <div class="bc-panel-head bc-editor-head"><div><h1>@(ActiveStudioScene?.Title ?? "Start a scene")</h1><p>Dialogue editor</p></div>
+          @if (timelineSceneId is not null && reviewedScenes.Contains(timelineSceneId))
+          { <button type="button" disabled="@voiceBusy" @onclick="UnreviewScene">Reopen review</button> }
+          else { <button type="button" disabled="@(voiceBusy || !HasVerandaCast || sceneTimeline?.Duration is null or > 60)" @onclick="ReviewScene">Mark scene reviewed</button> }
+        </div>
+        @if (ActiveStudioScene is ScriptScene active && scriptDraft is not null)
+        {
+          <div class="bc-lines">
+            @foreach (var cue in active.Cues)
+            {
+              var speaker = scriptDraft.Speakers.First(s => s.Id == cue.SpeakerId);
+              var cached = readyLines.Contains(cue.SourceLine);
+              var current = editorSelectedLine == cue.SourceLine;
+              <div class="bc-line @(current ? "bc-line-selected" : "")" @key="cue.SourceLine">
+                <button type="button" class="bc-line-copy" aria-pressed="@current" @onclick="() => ChooseDialogue(cue)">
+                  <span class="bc-line-number">@(active.Cues.IndexOf(cue) + 1)</span>
+                  <span class="bc-speaker @(speaker.Role == "narrator" ? "bc-narrator" : "")">@speaker.Name</span>
+                  <span class="bc-dialogue">@cue.Text</span>
+                </button>
+                <div class="bc-line-tools">
+                  <button type="button" aria-label="@($"Play line {cue.SourceLine}")" title="Play cached audio" disabled="@(voiceBusy || !cached)" @onclick="() => PlayStudioVoice(speaker,cue)">▷</button>
+                  <button type="button" aria-label="@($"{(cached ? "Regenerate" : "Generate")} line {cue.SourceLine}")" title="@(cached ? "Regenerate this line" : "Generate this line")" disabled="@(voiceBusy || string.IsNullOrWhiteSpace(SpeakerVoice(speaker)))" @onclick="() => GenerateStudioVoice(speaker,cue)">↻</button>
+                </div>
+              </div>
+            }
+          </div>
+          <button type="button" class="bc-quiet bc-add-line" @onclick='() => SelectStudio("story")'>+ Add line in script</button>
+          @if (SelectedStudioCue is ScriptCue edit)
+          {
+            var speaker = scriptDraft.Speakers.First(s => s.Id == edit.SpeakerId);
+            <div class="bc-inspector">
+              <strong>@speaker.Name</strong><span>Voice · @(string.IsNullOrEmpty(SpeakerVoice(speaker)) ? "Not assigned" : "ElevenLabs")</span><span>@(speaker.Role == "narrator" ? "Off-screen narration" : "Lip-sync · " + speaker.Name + " only")</span>
+              <button type="button" class="bc-quiet" disabled="@voiceBusy" @onclick="() => BeginLineEdit(edit)">Edit line</button>
+            </div>
+            @if (lineEditOpen)
+            {
+              <div class="bc-inline-edit">
+                <label for="bc-line-edit">Dialogue text</label><input id="bc-line-edit" maxlength="500" @bind="lineEditText" @bind:event="oninput" />
+                <button type="button" class="bc-primary" disabled="@(voiceBusy || string.IsNullOrWhiteSpace(lineEditText))" @onclick="ApplyLineEdit">Save line</button>
+                <button type="button" @onclick="() => lineEditOpen = false">Cancel</button>
+              </div>
+            }
+          }
+        }
+        else
+        {
+          <p class="bc-hint">Start with a Hindi example or paste your own speaker-tagged script.</p>
+          <button type="button" class="bc-primary" @onclick='() => SelectStudio("story")'>Add your story</button>
+        }
+      </section>
+      <section class="bc-preview" aria-label="Scene preview">
+        <div class="bc-panel-head"><h2>Scene Preview</h2><span class="bc-chip">9:16</span></div>
+        <div class="bc-preview-frame">
+          @if (HasVerandaCast) { <VerandaStage @ref="verandaStage" /> }
+          else { <div class="bc-preview-empty"><span>9:16</span><p>@(scriptDraft is null ? "Load a scene to preview." : "No illustration for this cast.")</p></div> }
+        </div>
+        <div class="bc-transport">
+          <button type="button" aria-label="Play timeline" title="Play timeline" disabled="@(voiceBusy || sceneTimeline?.Duration is null)" @onclick="PlaySceneTimeline"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4 2.5L13 8l-9 5.5z"/></svg></button>
+          <button type="button" aria-label="Stop timeline" title="Stop timeline" @onclick="StopSceneTimeline"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect fill="currentColor" x="4" y="4" width="8" height="8" rx="1"/></svg></button>
+          <span>@(sceneTimeline?.Duration is double secs ? Seconds(secs) : "No audio timing")</span>
+          <progress aria-label="Timeline playback progress" @ref="sceneProgress" value="0" max="1"></progress>
+        </div>
+        <audio controls preload="none" @ref="lineAudio" hidden="@(voicePreviewLabel is null)" aria-label="Selected line audio"></audio>
+      </section>
+    </div>
+    <section class="bc-timeline" aria-label="Scene timeline">
+      <div class="bc-timeline-top">
+        <strong>Scene timeline</strong>
+        <span data-testid="timeline-summary">@(sceneTimeline?.Duration is double seconds ? "Scene duration: " + Seconds(seconds) : sceneTimeline is null ? "No scene selected" : $"{sceneTimeline.PendingCount} line(s) awaiting audio")</span>
+        <button type="button" class="bc-quiet" @onclick="() => showTimingDetails = !showTimingDetails">@(showTimingDetails ? "Hide timing" : "Timing details")</button>
+      </div>
+      <div class="bc-ruler" aria-hidden="true"><span>00:00</span><span>@(sceneTimeline?.Duration is double d ? Seconds(d / 2) : "—")</span><span>@Seconds(sceneTimeline?.Duration)</span></div>
+      <div class="bc-track"><span>Visuals</span><div class="bc-track-bar"><span class="bc-visual-block">@(HasVerandaCast ? "Veranda illustration" : "No visual assigned")</span></div></div>
+      @foreach (var lane in TimelineLanes)
+      {
+        <div class="bc-track">
+          <span>@lane.Label</span>
+          <div class="bc-track-bar">
+            @if (sceneTimeline?.Duration is double total && total > 0)
+            {
+              @foreach (var clip in sceneTimeline.Cues.Where(c => c.Lane == lane.Id))
+              { <span class="@($"bc-clip bc-{lane.Id}")" style="@ClipStyle(clip,total)" title="@clip.Speaker">@clip.Speaker</span> }
+            }
+            else { <span class="bc-track-hint">@(sceneTimeline is null ? "—" : "Generate dialogue audio to place clips")</span> }
+          </div>
+        </div>
+      }
+      <div class="bc-track"><span>Ambience</span><div class="bc-track-bar"><span class="bc-track-hint">No ambience in this scene</span></div></div>
+      @if (sceneTimeline?.Duration is not null) { <div class="bc-playhead" aria-hidden="true"></div> }
+      @if (showTimingDetails && sceneTimeline is not null)
+      {
+        <table class="myth-timeline-table"><thead><tr><th>Speaker</th><th>Track</th><th>Start</th><th>Duration</th></tr></thead><tbody>
+        @foreach (var clip in sceneTimeline.Cues)
+        {<tr><th scope="row">@clip.Speaker</th><td>@(clip.Lane == "narrator" ? "Narrator" : "Characters")</td><td>@Seconds(clip.Start)</td><td>@Seconds(clip.Duration)</td></tr>}
+        </tbody></table>
+      }
+    </section>
+  </div>
+  <section class="bc-subview" aria-label="Local projects" hidden="@(studioView != "projects")">
+    <div class="bc-page-head"><p class="bc-kicker">WORKSPACE</p><h1>Projects</h1><p>Save the script, cast, generated takes and review status in this browser.</p></div>
+    <div class="bc-form-card">
+      <label for="project-name">Project name</label><input id="project-name" maxlength="100" @bind="projectName" @bind:event="oninput" disabled="@voiceBusy" />
+      <button type="button" class="bc-primary" disabled="@(voiceBusy || scriptDraft is null || string.IsNullOrWhiteSpace(projectName))" @onclick="SaveProject">Save project</button>
+      <label for="saved-project">Saved project</label><select id="saved-project" @bind="selectedProject" disabled="@voiceBusy"><option value="">Select a project</option>@foreach (var name in projectNames) { <option value="@name">@name</option> }</select>
+      <button type="button" disabled="@(voiceBusy || string.IsNullOrEmpty(selectedProject))" @onclick="OpenProject">Open project</button>
+    </div>
+    @if (projectStatus is not null) { <p role="status">@projectStatus</p> }
+    @if (projectError is not null) { <p role="alert" class="myth-error">@projectError</p> }
+  </section>
+  <section class="bc-subview" aria-label="Dialogue script intake" hidden="@(studioView != "story")">
+    <div class="bc-page-head"><p class="bc-kicker">SCRIPT INTAKE</p><h1>Add your story</h1><p>Start each scene with <code># Scene 1: Title</code>. Write one <code>Speaker: dialogue</code> per line.</p></div>
+    <div class="bc-intake-grid">
+      <div class="bc-form-card">
+        <label for="dialogue-input">Paste your script</label>
+        <textarea id="dialogue-input" disabled="@voiceBusy" value="@dialogueScript" @oninput="ChangeDialogue" rows="11" maxlength="250000" spellcheck="false" placeholder="# Scene 1: The veranda"></textarea>
+        <label class="bc-file">Import text script<input type="file" accept=".txt,text/plain" @ref="dialogueFile" disabled="@(!ready || busy || voiceBusy)" @onchange="UploadDialogue" /></label>
+        <div class="bc-actions"><button type="button" class="bc-primary" disabled="@(!ready || busy || voiceBusy || string.IsNullOrWhiteSpace(dialogueScript))" @onclick="ReviewDialogue">Review scenes</button><button type="button" disabled="@(!ready || busy || voiceBusy)" @onclick="LoadDialogueExample">Try the Hindi dialogue sample</button></div>
+        @if (dialogueError is not null) { <p class="myth-error" role="alert">@dialogueError</p> }
+      </div>
+      <div class="bc-form-card">
+        <h2>Script review</h2>
+        @if (scriptDraft is not null)
+        {
+          <p role="status">@scriptDraft.Scenes.Count scene(s) · @scriptDraft.Speakers.Count speaker(s) · @scriptDraft.LineCount line(s)</p>
+          <ul>@foreach(var speaker in scriptDraft.Speakers){<li>@speaker.Name · @(speaker.Role == "narrator" ? "Off-screen narrator" : "Character")</li>}</ul>
+          @foreach(var scene in scriptDraft.Scenes)
+          {
+            <details><summary>@scene.Title (@scene.Cues.Count lines)</summary>
+              <ul>@foreach(var cue in scene.Cues){<li>@cue.Text</li>}</ul>
+            </details>
+          }
+          <button type="button" class="bc-primary" @onclick='() => SelectStudio("editor")'>Open studio</button>
+        }
+        else { <p class="bc-hint">Scenes and speakers appear here after review.</p> }
+      </div>
+    </div>
+  </section>
+  <section class="bc-subview" aria-label="Cast and voice settings" hidden="@(studioView != "voices")">
+    <div class="bc-page-head"><p class="bc-kicker">CAST</p><h1>Cast &amp; Voices</h1><p>Assign one voice per speaker across all scenes.</p></div>
+    <div class="bc-intake-grid">
+      <fieldset class="bc-form-card" disabled="@voiceBusy"><legend>Speaker mapping</legend>
+        @if (scriptDraft is not null)
+        {
+          @foreach (var speaker in scriptDraft.Speakers) {
+            <label>@speaker.Name · @(speaker.Role == "narrator" ? "Off-screen narrator" : "Character")<input autocomplete="off" spellcheck="false" aria-label="@("Voice ID for " + speaker.Name)" value="@SpeakerVoice(speaker)" maxlength="80" @onchange="e => SetSpeakerVoice(speaker, e)" /></label>
+          }
+        }
+        else { <p>Load a script to assign voices.</p> }
+      </fieldset>
+      <div class="bc-form-card">
+        <h2>ElevenLabs settings</h2><p>Set <code>ELEVENLABS_API_KEY</code> on the local studio server. The editor never stores the API key.</p>
+        <button type="button" disabled="@voiceBusy" @onclick="TestVoice">Test connection</button>
+      </div>
+    </div>
+  </section>
+  <section class="bc-subview" aria-label="Render queue" hidden="@(studioView != "export")">
+    <div class="bc-page-head"><p class="bc-kicker">DELIVERY</p><h1>Review &amp; Export</h1><p>9:16 · 720×1280 · H.264/AAC MP4</p></div>
+    <div class="bc-intake-grid">
+      <div class="bc-form-card"><h2>Preflight</h2><p>Mark supported scenes reviewed in Studio. Keep this tab visible while capturing video.</p>
+        @if (scriptDraft is not null)
+        {
+          <ul>@foreach (var scene in scriptDraft.Scenes)
+          {<li>@scene.Title · @(reviewedScenes.Contains(scene.Id) ? "Reviewed" : IsSupported(scene) ? "Needs review" : "Illustration unavailable")</li>}</ul>
+        }
+        <button type="button" disabled="@(voiceBusy || !HasVerandaCast || sceneTimeline?.Duration is null or > 60)" @onclick="ExportVeranda">Export scene MP4</button>
+        <button type="button" class="bc-primary" disabled="@(voiceBusy || !CanRenderFilm || filmLink is not null)" @onclick="RenderFilm">Render full project</button>
+      </div>
+      <div class="bc-form-card"><h2>Render Queue</h2>
+        <progress aria-label="Render progress" @ref="renderProgress" max="@(scriptDraft?.Scenes.Count ?? 1)" value="0"></progress>
+        <output aria-live="polite" @ref="renderStatus"></output>
+        @if (filmLink is not null) { <a href="@filmLink" download>Download full MP4</a><button type="button" disabled="@voiceBusy" @onclick="ClearFilm">Clear completed job</button> }
+        @if (renderError is not null) { <p role="alert" class="myth-error">@renderError</p> }
+      </div>
+    </div>
+  </section>
+  @if (voicePreviewLabel is not null) { <p class="bc-toast" role="status">@voicePreviewLabel</p> }
+  @if (voiceStatus is not null) { <p class="bc-toast" role="status">@voiceStatus</p> }
+  @if (voiceError is not null) { <p class="bc-toast bc-error" role="alert">@voiceError</p> }
+  <details class="bc-legacy"><summary>Legacy JSON renderer</summary>
 <section class="myth-shell" id="studio" aria-labelledby="myth-title">
   <header class="myth-heading">
     <div><p class="myth-kicker">Bideocart · Mythology</p><h2 id="myth-title">Make a mythology video</h2><p>Choose a look, load your story, add a recording, and download.</p></div>
@@ -55,169 +267,11 @@
       </div>
       <div class="myth-pane" hidden="@(step != 1)">
         <h3>Load your story</h3>
-        <section class="myth-cast" aria-label="Local projects">
-          <h4>Local projects</h4>
-          <p class="myth-muted">Save the script, voice assignments, audio takes and reviewed scenes in this browser.</p>
-          <label for="project-name">Project name</label>
-          <input id="project-name" maxlength="100" @bind="projectName" @bind:event="oninput" disabled="@voiceBusy" />
-          <div class="myth-actions">
-            <button type="button" disabled="@(voiceBusy || scriptDraft is null || string.IsNullOrWhiteSpace(projectName))" @onclick="SaveProject">Save project</button>
-            <label for="saved-project">Saved project</label>
-            <select id="saved-project" @bind="selectedProject" disabled="@voiceBusy">
-              <option value="">Select a project</option>
-              @foreach (var name in projectNames) { <option value="@name">@name</option> }
-            </select>
-            <button type="button" disabled="@(voiceBusy || string.IsNullOrEmpty(selectedProject))" @onclick="OpenProject">Open project</button>
-          </div>
-          @if (projectStatus is not null) { <p role="status">@projectStatus</p> }
-          @if (projectError is not null) { <p role="alert" class="myth-error">@projectError</p> }
-        </section>
-        <p>Paste or import a dialogue script to review scenes and speakers, or load an existing storyboard JSON for the animation preview.</p>
         <div class="myth-actions">
           <button type="button" @onclick="CopyPrompt" disabled="@(!ready || busy)">Copy script prompt</button>
           <button type="button" id="sample-story" disabled="@(!ready || busy)" @onclick="LoadSample">Load Hindi example</button>
         </div>
         <details><summary>View script prompt</summary><pre class="myth-prompt">@ScriptPrompt</pre></details>
-        <section aria-label="Dialogue script intake">
-          <h4>Dialogue script</h4>
-          <p class="myth-muted">Start each scene with <code># Scene 1: Title</code>, then write one <code>Speaker: dialogue</code> per line.</p>
-          <label for="dialogue-input">Paste your script</label>
-          <textarea id="dialogue-input" disabled="@voiceBusy" value="@dialogueScript" @oninput="ChangeDialogue" rows="7" maxlength="250000" spellcheck="false" placeholder="Paste your script here"></textarea>
-          <label class="myth-file">Import text script<input type="file" accept=".txt,text/plain" @ref="dialogueFile" disabled="@(!ready || busy || voiceBusy)" @onchange="UploadDialogue" /></label>
-          <div class="myth-actions">
-            <button type="button" class="myth-main-button" disabled="@(!ready || busy || voiceBusy || string.IsNullOrWhiteSpace(dialogueScript))" @onclick="ReviewDialogue">Review scenes</button>
-            <button type="button" disabled="@(!ready || busy || voiceBusy)" @onclick="LoadDialogueExample">Try the Hindi dialogue sample</button>
-          </div>
-          @if (dialogueError is not null) { <p class="myth-error" role="alert">@dialogueError</p> }
-          @if (scriptDraft is not null)
-          {
-            <p role="status">@scriptDraft.Scenes.Count scene(s) · @scriptDraft.Speakers.Count speaker(s) · @scriptDraft.LineCount line(s)</p>
-            <fieldset class="myth-cast" disabled="@voiceBusy">
-              <legend>Cast &amp; Voices</legend>
-              <p class="myth-muted">One ElevenLabs voice ID per speaker, shared across all scenes in this draft.</p>
-              <div class="myth-cast-grid">
-                @foreach (var speaker in scriptDraft.Speakers)
-                {
-                  <label>
-                    <span>@speaker.Name · @(speaker.Role == "narrator" ? "Off-screen narrator" : "Character")</span>
-                    <input autocomplete="off" spellcheck="false" aria-label="@("Voice ID for " + speaker.Name)" value="@SpeakerVoice(speaker)" maxlength="80" @onchange="e => SetSpeakerVoice(speaker, e)" />
-                  </label>
-                }
-              </div>
-              <details><summary>ElevenLabs settings</summary>
-                <p class="myth-muted">Set <code>ELEVENLABS_API_KEY</code> on the local studio server. The key is not stored in this editor.</p>
-                <button type="button" disabled="@voiceBusy" @onclick="TestVoice">Test connection</button>
-              </details>
-            </fieldset>
-            @foreach (var draftScene in scriptDraft.Scenes)
-            {
-              <details><summary>@draftScene.Title (@draftScene.Cues.Count lines)</summary>
-                <ol class="myth-warnings">
-                @foreach (var cue in draftScene.Cues)
-                {
-                  var speaker = scriptDraft.Speakers.First(s => s.Id == cue.SpeakerId);
-                  var hasAudio = readyLines.Contains(cue.SourceLine);
-                  <li class="myth-voice-line">
-                    <span><strong>@speaker.Name:</strong> @cue.Text</span>
-                    <span class="myth-actions">
-                      <button type="button" disabled="@(voiceBusy || !hasAudio)" aria-label="@($"Play line {cue.SourceLine}")" @onclick="() => PlayVoice(speaker, cue)">Play</button>
-                      <button type="button" disabled="@(voiceBusy || string.IsNullOrWhiteSpace(SpeakerVoice(speaker)))" aria-label="@($"{(hasAudio ? "Regenerate" : "Generate")} line {cue.SourceLine}")" @onclick="() => GenerateVoice(speaker, cue)">@(hasAudio ? "Regenerate" : "Generate")</button>
-                    </span>
-                  </li>
-                }
-                </ol>
-              </details>
-            }
-            <section class="myth-timeline" aria-label="Scene timeline">
-              <h4>Scene timeline</h4>
-              <label for="dialogue-timeline-scene">Scene</label>
-              <select id="dialogue-timeline-scene" value="@timelineSceneId" @onchange="ChangeTimelineScene" disabled="@voiceBusy">
-                @foreach (var scene in scriptDraft.Scenes) { <option value="@scene.Id">@scene.Title</option> }
-              </select>
-              @if (sceneTimeline is not null)
-              {
-                <p data-testid="timeline-summary">
-                  @if (sceneTimeline.Duration is double seconds) { <text>Scene duration: @Seconds(seconds)</text> }
-                  else { <text>@sceneTimeline.PendingCount line(s) awaiting audio. Final timing is not available yet.</text> }
-                </p>
-                @if (sceneTimeline.Duration is double total && total > 0)
-                {
-                  @foreach (var lane in TimelineLanes)
-                  {
-                    <div class="myth-timeline-lane">
-                      <span>@lane.Label</span>
-                      <div class="myth-timeline-bar" aria-hidden="true">
-                        @foreach (var clip in sceneTimeline.Cues.Where(c => c.Lane == lane.Id))
-                        {
-                          <span class="@($"myth-track-clip myth-track-{lane.Id}")" style="@ClipStyle(clip,total)" title="@clip.Speaker">@clip.Speaker</span>
-                        }
-                      </div>
-                    </div>
-                  }
-                }
-                <table class="myth-timeline-table">
-                  <thead><tr><th scope="col">Speaker</th><th scope="col">Track</th><th scope="col">Start</th><th scope="col">Duration</th></tr></thead>
-                  <tbody>
-                  @foreach (var clip in sceneTimeline.Cues)
-                  {
-                    <tr><th scope="row">@clip.Speaker</th><td>@(clip.Lane == "narrator" ? "Narrator" : "Characters")</td><td>@Seconds(clip.Start)</td><td>@Seconds(clip.Duration)</td></tr>
-                  }
-                  </tbody>
-                </table>
-              }
-              <div class="myth-actions">
-                <button type="button" disabled="@(voiceBusy || sceneTimeline?.Duration is null)" @onclick="PlaySceneTimeline">Play timeline</button>
-                <button type="button" @onclick="StopSceneTimeline">Stop timeline</button>
-              </div>
-              <progress aria-label="Timeline playback progress" @ref="sceneProgress" value="0" max="1"></progress>
-              <div class="myth-actions">
-                @if (timelineSceneId is not null && reviewedScenes.Contains(timelineSceneId))
-                {
-                  <span>Scene reviewed</span>
-                  <button type="button" disabled="@voiceBusy" @onclick="UnreviewScene">Reopen review</button>
-                }
-                else
-                {
-                  <button type="button" disabled="@(voiceBusy || !HasVerandaCast || sceneTimeline?.Duration is null or > 60)" @onclick="ReviewScene">Mark scene reviewed</button>
-                }
-              </div>
-              @if (HasVerandaCast)
-              {
-                <section aria-label="Veranda character preview" class="myth-veranda">
-                  <h4>Veranda preview <span>9:16</span></h4>
-                  <VerandaStage @ref="verandaStage" />
-                  <button type="button" disabled="@(voiceBusy || sceneTimeline?.Duration is null or > 60)" @onclick="ExportVeranda">Export scene MP4</button>
-                  <p class="myth-muted">Illustrated cast for Sudha and Chander. Play the timeline to preview speaker-only mouth motion.</p>
-                </section>
-              }
-            </section>
-            <section class="myth-timeline" aria-label="Render queue">
-              <h4>Render queue</h4>
-              <p class="myth-muted">Review every scene before export. This build supports the same illustrated veranda with Sudha, Chander and narration. Keep the tab open during rendering.</p>
-              <ul class="myth-warnings">
-                @foreach (var scene in scriptDraft.Scenes)
-                {
-                  <li>@scene.Title · @(reviewedScenes.Contains(scene.Id) ? "Reviewed" : IsSupported(scene) ? "Needs review" : "Illustration unavailable")</li>
-                }
-              </ul>
-              <div class="myth-actions">
-                <button type="button" disabled="@(voiceBusy || !CanRenderFilm || filmLink is not null)" @onclick="RenderFilm">Render full project</button>
-                @if (filmLink is not null)
-                {
-                  <a href="@filmLink" download>Download full MP4</a>
-                  <button type="button" disabled="@voiceBusy" @onclick="ClearFilm">Clear completed job</button>
-                }
-              </div>
-              <progress aria-label="Render progress" @ref="renderProgress" max="@(scriptDraft.Scenes.Count)" value="0"></progress>
-              <output aria-live="polite" @ref="renderStatus"></output>
-              @if (renderError is not null) { <p role="alert" class="myth-error">@renderError</p> }
-            </section>
-          }
-          <audio controls preload="none" @ref="lineAudio" hidden="@(voicePreviewLabel is null)"></audio>
-          @if (voicePreviewLabel is not null) { <p role="status">@voicePreviewLabel</p> }
-          @if (voiceStatus is not null) { <p role="status">@voiceStatus</p> }
-          @if (voiceError is not null) { <p role="alert" class="myth-error">@voiceError</p> }
-        </section>
         <label for="story-json">Storyboard JSON</label>
         <textarea id="story-json" @bind="json" @bind:event="oninput" rows="11" maxlength="250000" spellcheck="false" placeholder="Paste your Bideocart storyboard JSON"></textarea>
         <label class="myth-file">Upload storyboard JSON<input type="file" accept=".json,application/json" @ref="scriptFile" disabled="@(!ready || busy)" @onchange="UploadScript" /></label>
@@ -265,6 +319,9 @@
   </div>
 </section>
 
+  </details>
+</section>
+
 @code {
     private ElementReference stage;
     private ElementReference scriptFile;
@@ -272,6 +329,44 @@
     private IJSObjectReference? intake;
     private IJSObjectReference? voicePreview;
     private ElementReference lineAudio;
+    private string studioView = "editor";
+    private bool showTimingDetails;
+    private int? editorSelectedLine;
+    private bool lineEditOpen;
+    private string lineEditText = "";
+    private string StudioTitle => string.IsNullOrWhiteSpace(projectName) ? "Untitled project" : projectName;
+    private ScriptScene? ActiveStudioScene => scriptDraft?.Scenes.FirstOrDefault(s => s.Id == timelineSceneId);
+    private ScriptCue? SelectedStudioCue => ActiveStudioScene?.Cues.FirstOrDefault(c => c.SourceLine == editorSelectedLine);
+    private void SelectStudio(string target) { studioView = target; lineEditOpen = false; }
+    private void ChooseDialogue(ScriptCue cue) { editorSelectedLine = cue.SourceLine; lineEditOpen = false; }
+
+    private async Task SelectScene(string id)
+    {
+        await StopSceneTimeline();
+        timelineSceneId = id; editorSelectedLine = ActiveStudioScene?.Cues.FirstOrDefault()?.SourceLine; lineEditOpen = false;
+        await RefreshTimeline();
+    }
+
+    private void BeginLineEdit(ScriptCue cue) { editorSelectedLine = cue.SourceLine; lineEditText = cue.Text; lineEditOpen = true; }
+    private async Task ApplyLineEdit()
+    {
+        if (voiceBusy || SelectedStudioCue is not ScriptCue cue || string.IsNullOrWhiteSpace(lineEditText)) return;
+        var lines = dialogueScript.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        if (cue.SourceLine > lines.Length) return;
+        var row = lines[cue.SourceLine - 1];
+        var colon = row.IndexOfAny([':', '：']);
+        if (colon < 0) return;
+        lines[cue.SourceLine - 1] = row[..(colon + 1)] + " " + lineEditText.Trim();
+        dialogueScript = string.Join('\n', lines);
+        readyLines.Remove(cue.SourceLine);
+        if (timelineSceneId is not null) reviewedScenes.Remove(timelineSceneId);
+        if (voicePreview is not null) await voicePreview.InvokeVoidAsync("discardLines", (object)new[] {cue.SourceLine});
+        voicePreviewLabel = null; lineEditOpen = false; projectStatus = null;
+        await ReviewDialogue();
+    }
+    private async Task PlayStudioVoice(ScriptSpeaker s, ScriptCue cue) { ChooseDialogue(cue); await PlayVoice(s,cue); }
+    private async Task GenerateStudioVoice(ScriptSpeaker s, ScriptCue cue) { ChooseDialogue(cue); await GenerateVoice(s,cue); }
+
     private ElementReference sceneProgress;
     private VerandaStage? verandaStage;
     private static readonly string[] SudhaNames = ["Sudha", "सुधा"];
@@ -352,7 +447,9 @@
             if (intake is null) return;
             scriptDraft = await intake.InvokeAsync<ScriptDraft>("reviewScript",dialogueScript);
             timelineSceneId = scriptDraft.Scenes.First().Id;
+            editorSelectedLine = ActiveStudioScene?.Cues.FirstOrDefault()?.SourceLine;
             await RefreshTimeline();
+            SelectStudio("editor");
             projectStatus = "Opened “" + saved.Name + "”.";
         }
         catch (JSException ex) { projectError = FirstLine(ex.Message); }
@@ -410,13 +507,6 @@
         var inputs = TimelineInputs();
         sceneTimeline = voicePreview is not null && inputs.Length != 0
             ? await voicePreview.InvokeAsync<SceneTimeline>("getSceneTimeline", (object)inputs) : null;
-    }
-
-    private async Task ChangeTimelineScene(ChangeEventArgs args)
-    {
-        await StopSceneTimeline();
-        timelineSceneId = args.Value?.ToString();
-        await RefreshTimeline();
     }
 
     private async Task PlaySceneTimeline()
@@ -605,6 +695,7 @@
         {
             scriptDraft = await intake.InvokeAsync<ScriptDraft>("reviewScript", dialogueScript);
             if (!scriptDraft.Scenes.Any(c => c.Id == timelineSceneId)) timelineSceneId = scriptDraft.Scenes.First().Id;
+            if (SelectedStudioCue is null) editorSelectedLine = ActiveStudioScene?.Cues.FirstOrDefault()?.SourceLine;
             await RefreshTimeline();
         }
         catch (JSException ex) { dialogueError = FirstLine(ex.Message); }
@@ -613,7 +704,7 @@
     private async Task LoadDialogueExample()
     {
         if (intake is null || busy || voiceBusy) return;
-        try { await ResetVoicePreviews(); dialogueScript = await intake.InvokeAsync<string>("sampleScript"); await ReviewDialogue(); }
+        try { await ResetVoicePreviews(); dialogueScript = await intake.InvokeAsync<string>("sampleScript"); projectName = "Veranda example"; await ReviewDialogue(); }
         catch (JSException ex) { dialogueError = FirstLine(ex.Message); }
     }
 

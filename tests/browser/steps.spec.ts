@@ -13,6 +13,7 @@ test('four-step studio supports a local voice and a widescreen video', async ({p
         window.MediaRecorder=ObservedRecorder;
     });
     await page.goto('/');
+    await page.getByText('Legacy JSON renderer',{exact:true}).click();
     await page.getByRole('button',{name:'Moonlit legend'}).click();
     await expect(page.getByRole('button',{name:'Moonlit legend'})).toHaveAttribute('aria-pressed','true');
     await page.getByRole('button',{name:'Next: Story'}).click();

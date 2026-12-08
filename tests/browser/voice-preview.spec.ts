@@ -17,16 +17,15 @@ test('maps three voices, plays without recharging, and regenerates only the sele
         await route.fulfill({contentType:'audio/wav',body:audio});
     });
     await page.goto('/');
-    await page.getByRole('button',{name:'Next: Story'}).click();
-    await page.getByRole('button',{name:'Try the Hindi dialogue sample'}).click();
-    await page.getByText('ElevenLabs settings',{exact:true}).click();
+    await page.getByRole('button',{name:'Load Hindi example',exact:true}).click();
+    await page.getByRole('button',{name:'Cast & Voices',exact:true}).click();
     await page.getByRole('button',{name:'Test connection'}).click();
     await expect(page.getByText('ElevenLabs connected.',{exact:true})).toBeVisible();
     for(const [i,name] of ['Storyteller','Sudha','Chander'].entries()) {
         const field=page.getByLabel('Voice ID for '+name);
         await field.fill('voice-'+i); await field.blur();
     }
-    await page.getByText('The veranda (3 lines)').click();
+    await page.getByRole('button',{name:'Studio',exact:true}).click();
     for(const line of [2,3,4]) {
         await page.getByRole('button',{name:'Generate line '+line,exact:true}).click();
         await expect(page.getByText('Line '+line+' is ready to play.',{exact:true})).toBeVisible();
@@ -40,8 +39,10 @@ test('maps three voices, plays without recharging, and regenerates only the sele
     await expect(page.getByText('Line 3 is ready to play.',{exact:true})).toBeVisible();
     expect(calls.map(x=>x.voiceId)).toEqual(['voice-0','voice-1','voice-2','voice-1']);
     await expect(page.getByRole('button',{name:'Play line 2',exact:true})).toBeEnabled();
+    await page.getByRole('button',{name:'Cast & Voices',exact:true}).click();
     const field=page.getByLabel('Voice ID for Sudha');
     await field.fill('voice-new'); await field.blur();
+    await page.getByRole('button',{name:'Studio',exact:true}).click();
     await expect(page.getByRole('button',{name:'Play line 3',exact:true})).toBeDisabled();
     await expect(page.getByRole('button',{name:'Play line 4',exact:true})).toBeEnabled();
 });
@@ -62,26 +63,29 @@ test('scene timeline schedules actual audio into separate lanes without more API
     const audio=wave();
     await page.route('**/api/voice/line', route=>{ requests++; return route.fulfill({contentType:'audio/wav',body:audio}); });
     await page.goto('/');
-    await page.getByRole('button',{name:'Next: Story'}).click();
-    await page.getByRole('button',{name:'Try the Hindi dialogue sample'}).click();
+    await page.getByRole('button',{name:'Load Hindi example',exact:true}).click();
+    await page.getByRole('button',{name:'Cast & Voices',exact:true}).click();
+    await page.getByRole('button',{name:'Studio',exact:true}).click();
     const timeline=page.getByRole('region',{name:'Scene timeline'});
     await expect(timeline.getByTestId('timeline-summary')).toContainText('3 line(s) awaiting audio');
-    await expect(timeline.getByRole('button',{name:'Play timeline'})).toBeDisabled();
+    await expect(page.getByRole('button',{name:'Play timeline'})).toBeDisabled();
+    await page.getByRole('button',{name:'Cast & Voices',exact:true}).click();
     for(const [i,name] of ['Storyteller','Sudha','Chander'].entries()) {
         const field=page.getByLabel('Voice ID for '+name);
         await field.fill('voice-'+i); await field.blur();
     }
-    await page.getByText('The veranda (3 lines)').click();
+    await page.getByRole('button',{name:'Studio',exact:true}).click();
     for(const line of [2,3,4]) {
         await page.getByRole('button',{name:'Generate line '+line,exact:true}).click();
         await expect(page.getByText('Line '+line+' is ready to play.',{exact:true})).toBeVisible();
     }
     await expect(timeline.getByTestId('timeline-summary')).toHaveText('Scene duration: 6.30 s');
+    await page.getByRole('button',{name:'Timing details'}).click();
     await expect(timeline.getByRole('row',{name:/Storyteller/})).toContainText('Narrator');
     await expect(timeline.getByRole('row',{name:/Sudha/})).toContainText('2.15 s');
     await expect(timeline.getByRole('row',{name:/Chander/})).toContainText('4.30 s');
-    await timeline.getByRole('button',{name:'Play timeline'}).click();
-    const progress = timeline.getByRole('progressbar');
+    await page.getByRole('button',{name:'Play timeline'}).click();
+    const progress = page.getByRole('progressbar',{name:'Timeline playback progress'});
     await expect.poll(()=>progress.evaluate(p=>(p as HTMLProgressElement).value)).toBeGreaterThan(0);
     const scheduled = await page.locator('html').getAttribute('data-scheduled');
     expect(scheduled).not.toBeNull();
@@ -91,7 +95,7 @@ test('scene timeline schedules actual audio into separate lanes without more API
     expect(starts[1][0] - starts[0][0]).toBeCloseTo(2.15);
     expect(starts[2][0] - starts[0][0]).toBeCloseTo(4.30);
     expect(requests).toBe(3);
-    await timeline.getByRole('button',{name:'Stop timeline'}).click();
+    await page.getByRole('button',{name:'Stop timeline'}).click();
     await expect.poll(()=>progress.evaluate(p=>(p as HTMLProgressElement).value)).toBe(0);
 });
 
@@ -99,26 +103,28 @@ test('vertical illustrated stage only opens the currently speaking character mou
     const sample=wave();
     await page.route('**/api/voice/line', route=>route.fulfill({contentType:'audio/wav',body:sample}));
     await page.goto('/');
-    await page.getByRole('button',{name:'Next: Story'}).click();
-    await page.getByRole('button',{name:'Try the Hindi dialogue sample'}).click();
+    await page.getByRole('button',{name:'Load Hindi example',exact:true}).click();
+    await page.getByRole('button',{name:'Cast & Voices',exact:true}).click();
+    await page.getByRole('button',{name:'Studio',exact:true}).click();
     const stage=page.locator('.veranda-stage');
     const sudha=stage.locator('[data-mouth=sudha]');
     const chander=stage.locator('[data-mouth=chander]');
     await expect(stage).toBeVisible();
     const bounds=await stage.boundingBox();
     expect(bounds!.width/bounds!.height).toBeCloseTo(9/16,2);
+    await page.getByRole('button',{name:'Cast & Voices',exact:true}).click();
     for(const [i,name] of ['Storyteller','Sudha','Chander'].entries()) {
         const field=page.getByLabel('Voice ID for '+name);
         await field.fill('voice-'+i); await field.blur();
     }
-    await page.getByText('The veranda (3 lines)').click();
+    await page.getByRole('button',{name:'Studio',exact:true}).click();
     for(const line of [2,3,4]) {
         await page.getByRole('button',{name:'Generate line '+line,exact:true}).click();
         await expect(page.getByText('Line '+line+' is ready to play.',{exact:true})).toBeVisible();
     }
     const timeline=page.getByRole('region',{name:'Scene timeline'});
-    await timeline.getByRole('button',{name:'Play timeline'}).click();
-    const progress=timeline.getByRole('progressbar');
+    await page.getByRole('button',{name:'Play timeline'}).click();
+    const progress=page.getByRole('progressbar',{name:'Timeline playback progress'});
     await expect.poll(()=>progress.evaluate(p=>(p as HTMLProgressElement).value)).toBeGreaterThan(.1);
     await expect(stage).toHaveAttribute('data-active-actor','none');
     await expect(sudha).toHaveAttribute('data-open','false');
@@ -130,7 +136,7 @@ test('vertical illustrated stage only opens the currently speaking character mou
     await expect(stage).toHaveAttribute('data-active-actor','chander');
     await expect(sudha).toHaveAttribute('data-open','false');
     await expect(chander).toHaveAttribute('data-open','true');
-    await timeline.getByRole('button',{name:'Stop timeline'}).click();
+    await page.getByRole('button',{name:'Stop timeline'}).click();
     await expect(stage).toHaveAttribute('data-active-actor','none');
     await expect(chander).toHaveAttribute('data-open','false');
 });

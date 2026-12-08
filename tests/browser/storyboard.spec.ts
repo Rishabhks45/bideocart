@@ -7,6 +7,7 @@ test('storyboard rejects bad imports and a non-present speaker, then previews an
   page.on('pageerror', error => errors.push(error.message));
   const fixture = JSON.parse(await readFile(new URL('./story-fixture.json', import.meta.url), 'utf8'));
   await page.goto('/');
+    await page.getByText('Legacy JSON renderer',{exact:true}).click();
   const input = page.locator('#story-json');
   const stage = page.locator('#story-stage');
   const load = page.locator('#load-story');

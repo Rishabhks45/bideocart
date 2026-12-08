@@ -35,7 +35,7 @@ Next: native scene editing, optional voice import and speaker alignment, richer 
 
 ## Dialogue script review
 
-In **Story → Dialogue script**, paste a chapter or import a UTF-8 .txt file:
+In **Add story**, paste a chapter or import a UTF-8 .txt file:
 
     # Scene 1: The veranda
     Storyteller: फिर सुधा बोलती है…
@@ -56,7 +56,7 @@ With Node 20+ and the SDK, run:
     dotnet publish src/Bideocart.Web -c Release -o dist
     node server/local-studio.mjs dist/wwwroot
 
-Open http://127.0.0.1:17848. In **Story → Review scenes → Cast & Voices**,
+Open http://127.0.0.1:17848. In **Add story → Review scenes → Cast & Voices**,
 enter a voice ID for each speaker and use **ElevenLabs settings → Test connection**.
 **Generate** and **Regenerate** send that single line to ElevenLabs and can use
 credits. **Play** reuses the generated audio in this tab without a provider request.
@@ -110,3 +110,12 @@ in order by the local FFmpeg server and are not subject to the old browser
 renderer’s two-minute single-story limit. Temporary render links expire; save
 the MP4 before closing the studio. The render queue is not resumable after a
 browser or server restart.
+
+## Studio workspace
+
+**Studio** opens the three-column dialogue workspace: scenes on the left,
+speaker-tagged editable dialogue in the center, a 9:16 preview on the right,
+and a playback timeline below. **Load Hindi example** opens the illustrated
+veranda draft without requiring an API key. **Projects**, **Add story**,
+**Cast & Voices**, and **Export** are separate screens. The old JSON animation
+workflow remains available under **Legacy JSON renderer**.

@@ -18,19 +18,21 @@ test('export records the stage and its timed cues in a playable vertical MP4',as
     let calls=0;
     await page.route('**/api/voice/line',route=> route.fulfill({contentType:'audio/wav',body:cue([220,330,440][calls++])}));
     await page.goto(origin!);
-    await page.getByRole('button',{name:'Next: Story'}).click();
-    await page.getByRole('button',{name:'Try the Hindi dialogue sample'}).click();
+    await page.getByRole('button',{name:'Load Hindi example',exact:true}).click();
+    await page.getByRole('button',{name:'Export',exact:true}).click();
     const button=page.getByRole('button',{name:'Export scene MP4'});
     await expect(button).toBeDisabled();
+    await page.getByRole('button',{name:'Cast & Voices',exact:true}).click();
     for(const [i,name] of ['Storyteller','Sudha','Chander'].entries()){
         const field=page.getByLabel('Voice ID for '+name);await field.fill('voice-'+i);await field.blur();
     }
-    await page.getByText('The veranda (3 lines)').click();
+    await page.getByRole('button',{name:'Studio',exact:true}).click();
     for(const line of [2,3,4]){
         await page.getByRole('button',{name:'Generate line '+line,exact:true}).click();
         await expect(page.getByText('Line '+line+' is ready to play.',{exact:true})).toBeVisible();
     }
     await expect(page.getByTestId('timeline-summary')).toHaveText('Scene duration: 15.30 s');
+    await page.getByRole('button',{name:'Export',exact:true}).click();
     const downloadPromise=page.waitForEvent('download',{timeout:80_000});
     const encode=page.waitForResponse(r=>r.url().endsWith('/api/render/scene-mp4'),{timeout:65_000});
     await button.click();

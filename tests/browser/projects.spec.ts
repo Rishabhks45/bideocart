@@ -18,34 +18,39 @@ test('saved clips and reviews reopen, then a full project joins two real scene r
     const audio=wave(); let voiceCalls=0;
     await page.route('**/api/voice/line', route=>{voiceCalls++;return route.fulfill({contentType:'audio/wav',body:audio});});
     await page.goto(origin!);
-    await page.getByRole('button',{name:'Next: Story'}).click();
+    await page.getByRole('button',{name:'Add story'}).click();
     await page.getByLabel('Paste your script').fill('# Scene 1: Veranda\nStoryteller: पहली शाम।\nSudha: एक बात।\n# Scene 2: A later conversation\nChander: हाँ, बोलो।');
     await page.getByRole('button',{name:'Review scenes'}).click();
+    await page.getByRole('button',{name:'Cast & Voices',exact:true}).click();
     for(const name of ['Storyteller','Sudha','Chander']){
         const field=page.getByLabel('Voice ID for '+name);await field.fill('voice-'+name);await field.blur();
     }
-    await page.getByText('Veranda (2 lines)',{exact:true}).click();
-    await page.getByText('A later conversation (1 lines)',{exact:true}).click();
-    for(const line of [2,3,5]) {
+    await page.getByRole('button',{name:'Studio',exact:true}).click();
+    const render=page.getByRole('button',{name:'Render full project'});
+    await page.getByRole('button',{name:'Export',exact:true}).click();
+    await expect(render).toBeDisabled();
+    await page.getByRole('button',{name:'Studio',exact:true}).click();
+    for(const line of [2,3]) {
         await page.getByRole('button',{name:'Generate line '+line,exact:true}).click();
         await expect(page.getByText('Line '+line+' is ready to play.',{exact:true})).toBeVisible();
     }
-    const render=page.getByRole('button',{name:'Render full project'});
-    await expect(render).toBeDisabled();
     await page.getByRole('button',{name:'Mark scene reviewed'}).click();
-    await page.getByLabel('Scene',{exact:true}).selectOption('scene-2');
+    await page.getByRole('button',{name:/A later conversation/}).click();
+    await page.getByRole('button',{name:'Generate line 5',exact:true}).click();
+    await expect(page.getByText('Line 5 is ready to play.',{exact:true})).toBeVisible();
     await page.getByRole('button',{name:'Mark scene reviewed'}).click();
-    await expect(render).toBeEnabled();
+    await page.getByRole('button',{name:'Projects',exact:true}).click();
     await page.getByLabel('Project name').fill('Saved veranda');
     await page.getByRole('button',{name:'Save project'}).click();
     await expect(page.getByText('Saved “Saved veranda” in this browser.')).toBeVisible();
     await page.reload();
-    await page.getByRole('button',{name:'Next: Story'}).click();
+    await page.getByRole('button',{name:'Projects',exact:true}).click();
     await page.getByLabel('Saved project',{exact:true}).selectOption('Saved veranda');
     await page.getByRole('button',{name:'Open project'}).click();
-    await expect(page.getByText('Opened “Saved veranda”.')).toBeVisible();
+    await page.getByRole('button',{name:'Cast & Voices',exact:true}).click();
     await expect(page.getByLabel('Voice ID for Sudha')).toHaveValue('voice-Sudha');
-    await expect(page.getByRole('region',{name:'Render queue'}).getByText('Reviewed',{exact:false})).toHaveCount(2);
+    await page.getByRole('button',{name:'Export',exact:true}).click();
+    await expect(page.getByRole('region',{name:'Render queue'}).getByRole('listitem').filter({hasText:/· Reviewed$/})).toHaveCount(2);
     await expect(render).toBeEnabled();
     await render.click();
     const link=page.getByRole('link',{name:'Download full MP4'});

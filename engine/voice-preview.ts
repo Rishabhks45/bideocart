@@ -25,6 +25,7 @@ export function stopTimeline(): void {
         node.disconnect();
     }
     run.progress.value = 0;
+    run.progress.closest<HTMLElement>(".bc-workspace")?.style.setProperty("--bc-playhead", "0");
     drawMouths(run.stage,null,0);
 }
 
@@ -124,6 +125,8 @@ export async function playTimeline(progress: HTMLProgressElement, lines: LineInp
     const duration = plan.duration;
     progress.max = duration;
     progress.value = 0;
+    const studio = progress.closest<HTMLElement>(".bc-workspace");
+    studio?.style.setProperty("--bc-playhead", "0");
     const nodes = buffers.map(buffer => {
         const node = ctx.createBufferSource();
         node.buffer = buffer;
@@ -137,6 +140,7 @@ export async function playTimeline(progress: HTMLProgressElement, lines: LineInp
         if (timeline !== run) return;
         const elapsed = ctx.currentTime - start;
         progress.value = Math.min(duration, Math.max(0, elapsed));
+        studio?.style.setProperty("--bc-playhead", String(progress.value / duration));
         if (stage) {
             const index = plan.cues.findIndex(c => c.start !== null && c.end !== null && elapsed >= c.start && elapsed < c.end);
             const cue = index < 0 ? null : plan.cues[index];
