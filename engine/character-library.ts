@@ -102,10 +102,20 @@ function designFromPrompt(prompt:string) {
     };
 }
 
+function customId(): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return 'custom-' + crypto.randomUUID();
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    return `custom-${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
+}
+
 export function generateCharacter(nameInput:string, promptInput:string): CharacterProfile {
     const name = nameOf(nameInput);
     const prompt = promptOf(promptInput);
-    return {id:'custom-'+crypto.randomUUID(), name, prompt, ...designFromPrompt(prompt), builtIn:false};
+    return {id:customId(), name, prompt, ...designFromPrompt(prompt), builtIn:false};
 }
 function isStored(value:unknown): value is CharacterProfile {
     if (!value || typeof value !== 'object') return false;

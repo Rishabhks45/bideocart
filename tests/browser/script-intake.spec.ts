@@ -31,4 +31,30 @@ test('paste and upload dialogue, review both scenes, and report invalid line num
 
   await section.getByRole('button',{name:'Try the Hindi dialogue sample',exact:true}).click();
   await expect(section.getByRole('status').filter({hasText:/scene\(s\)/})).toHaveText('1 scene(s) · 3 speaker(s) · 3 line(s)');
+
+  await section.getByLabel('Prompt language').selectOption('english');
+  await section.getByLabel('Prompt length').selectOption('medium');
+  await section.getByText('View AI prompt').click();
+  await expect(section.locator('.bc-prompt')).toContainText('STEP 3 — SINGLE JSON STORYBOARD OUTPUT');
+  await expect(section.locator('.bc-prompt')).toContainText('do NOT split into multiple parts');
+
+  await section.getByRole('button', { name: 'Load JSON example', exact: true }).click();
+  await expect(section.getByRole('status').filter({hasText:/scene\(s\)/})).toHaveText('1 scene(s) · 3 speaker(s) · 3 line(s)');
+  await section.getByRole('button', { name: 'Open studio', exact: true }).click();
+  await expect(page.locator('.bc-scenes .bc-scene')).toHaveCount(1);
+  await expect(page.locator('.bc-editor .bc-line')).toHaveCount(3);
+  await expect(page.locator('.veranda-stage')).toHaveAttribute('data-place', 'river');
+  await expect(page.locator('.veranda-stage')).toHaveAttribute('data-time', 'dusk');
+  await page.locator('.bc-editor .bc-line').nth(2).locator('.bc-line-copy').click();
+  await expect(page.locator('.veranda-stage')).toHaveAttribute('data-place', 'temple');
+  await expect(page.locator('.veranda-stage')).toHaveAttribute('data-time', 'dawn');
+
+  const playVideo = page.getByRole('button', { name: 'Play video', exact: true });
+  await expect(playVideo).toBeEnabled();
+  await expect(page.getByTestId('studio-audio-cta')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Generate audio', exact: true })).toBeVisible();
+  await playVideo.click();
+  const progress = page.getByRole('progressbar', { name: 'Timeline playback progress' });
+  await expect.poll(() => progress.evaluate(p => (p as HTMLProgressElement).value)).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Stop timeline', exact: true }).click();
 });

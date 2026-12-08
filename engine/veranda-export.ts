@@ -22,7 +22,7 @@ function loadFrame(stage: HTMLElement): Promise<HTMLImageElement> {
     });
 }
 
-export async function recordVeranda(ctx:AudioContext, stage:HTMLElement, plan:TimelinePlan, buffers:AudioBuffer[]):Promise<Blob> {
+export async function recordVeranda(ctx:AudioContext, stage:HTMLElement, plan:TimelinePlan, buffers:AudioBuffer[], cueStages?:HTMLElement | null):Promise<Blob> {
     if (!plan.duration || plan.duration > 60 || buffers.length !== plan.cues.length)
         throw new Error('Test MP4 export requires a complete scene no longer than 60 seconds.');
     const mouths = stageMouths(stage);
@@ -43,7 +43,14 @@ export async function recordVeranda(ctx:AudioContext, stage:HTMLElement, plan:Ti
     const painter=canvas.getContext('2d');
     if (!painter || !canvas.captureStream) throw new Error('This browser cannot capture the preview.');
     const art = await loadFrame(stage);
-    painter.drawImage(art,0,0,width,height);
+    const cueFrames = new Map<number, HTMLImageElement>();
+    if (cueStages) {
+        for (const cue of plan.cues) {
+            const cueEl = cueStages.querySelector<HTMLElement>(`[data-stage-cue="${cue.line}"] .veranda-stage`);
+            if (cueEl) cueFrames.set(cue.line, await loadFrame(cueEl));
+        }
+    }
+    painter.drawImage(cueFrames.get(plan.cues[0]?.line) ?? art,0,0,width,height);
     const video = canvas.captureStream(fps);
     const audio = ctx.createMediaStreamDestination();
     const combined = new MediaStream([...video.getVideoTracks(),...audio.stream.getAudioTracks()]);
@@ -76,8 +83,9 @@ export async function recordVeranda(ctx:AudioContext, stage:HTMLElement, plan:Ti
         }
         const draw = () => {
             const time = ctx.currentTime - start;
-            painter.drawImage(art,0,0,width,height);
             const i=plan.cues.findIndex(c=>c.start!==null && c.end!==null && time>=c.start && time<c.end);
+            const activeArt = (i >= 0 ? cueFrames.get(plan.cues[i].line) : undefined) ?? cueFrames.get(plan.cues[0]?.line) ?? art;
+            painter.drawImage(activeArt,0,0,width,height);
             if(i>=0) {
                 const mouth=cast[i];
                 const level=mouth ? mouthAmount(buffers[i],time-plan.cues[i].start!) : 0;

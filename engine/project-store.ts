@@ -36,3 +36,8 @@ export async function listStoredProjects():Promise<string[]> {
   const keys=await withStore('readonly',s=>s.getAllKeys());
   return keys.filter((key):key is string=>typeof key==='string').sort();
 }
+export async function deleteStoredProject(name:string):Promise<void> {
+  const key=name.trim();
+  if(!key) throw new Error('Select a saved project to delete.');
+  await withStore('readwrite',s=>s.delete(key));
+}

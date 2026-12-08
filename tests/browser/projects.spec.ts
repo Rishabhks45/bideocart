@@ -66,3 +66,22 @@ test('saved clips and reviews reopen, then a full project joins two real scene r
     await page.getByRole('button',{name:'Clear completed job'}).click();
     await expect(link).toHaveCount(0);
 });
+
+test('saved projects can be deleted from the browser workspace', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Load Hindi example', exact: true }).click();
+    await page.getByRole('button', { name: 'Projects', exact: true }).click();
+    await page.getByLabel('Project name', { exact: true }).fill('Disposable project');
+    await page.getByRole('button', { name: 'Save project', exact: true }).click();
+    await expect(page.getByText('Saved “Disposable project” in this browser.')).toBeVisible();
+    await page.reload();
+    await page.getByRole('button', { name: 'Projects', exact: true }).click();
+    const picker = page.getByLabel('Saved project', { exact: true });
+    await picker.selectOption('Disposable project');
+    await page.getByRole('button', { name: 'Delete project', exact: true }).click();
+    await expect(page.getByText('Deleted “Disposable project” from this browser.')).toBeVisible();
+    await expect(picker.locator('option').filter({ hasText: 'Disposable project' })).toHaveCount(0);
+    await page.reload();
+    await page.getByRole('button', { name: 'Projects', exact: true }).click();
+    await expect(picker.locator('option').filter({ hasText: 'Disposable project' })).toHaveCount(0);
+});

@@ -1,21 +1,33 @@
-import { listStoredProjects, openStoredProject, saveStoredProject } from './project-store.js';
+import { deleteStoredProject, listStoredProjects, openStoredProject, saveStoredProject } from './project-store.js';
 import type { ProjectMeta } from './project-store.js';
-export { listStoredProjects };
+export { deleteStoredProject, listStoredProjects };
 import { convertAndDownload, recordVeranda } from './veranda-export.js';
 import { actorFor, drawMouths, mouthAmount, stageMouths } from './veranda-actors.js';
-import { planTimeline } from './dialogue-timeline.js';
-import type { TimelineInput, TimelinePlan } from './dialogue-timeline.js';
+import { planTimeline, estimateTimeline } from './dialogue-timeline.js';
+import type { TimelineInput, TimelinePlan, VisualCueInput } from './dialogue-timeline.js';
 
 const clips = new Map<number, { blob: Blob; duration: number }>();
 let context: AudioContext | undefined;
 let epoch = 0;
 let timeline: { nodes: AudioBufferSourceNode[]; frame: number; progress: HTMLProgressElement; stage: HTMLElement | null } | undefined;
+let visualRun: { frame: number; progress: HTMLProgressElement; previewFrame: HTMLElement | null; captionEl: HTMLElement | null } | undefined;
 
 function getContext(): AudioContext {
     return context ??= new AudioContext();
 }
+function stopVisualPreview(): void {
+    const run = visualRun;
+    if (!run) return;
+    visualRun = undefined;
+    cancelAnimationFrame(run.frame);
+    run.progress.value = 0;
+    run.progress.closest<HTMLElement>('.bc-workspace')?.style.setProperty('--bc-playhead', '0');
+    if (run.captionEl) run.captionEl.textContent = '';
+    drawMouths(run.previewFrame?.querySelector<HTMLElement>('.veranda-stage') ?? null, null, 0);
+}
 export function stopTimeline(): void {
     epoch++;
+    stopVisualPreview();
     const run = timeline;
     if (!run) return;
     timeline = undefined;
@@ -179,7 +191,88 @@ export function getSceneTimeline(lines: LineInput[]): TimelinePlan {
     return planTimeline(lines.map(line => ({...line, duration: clips.get(line.line)?.duration ?? null})));
 }
 
-export async function playTimeline(progress: HTMLProgressElement, lines: LineInput[], stage: HTMLElement | null = null): Promise<void> {
+export interface VisualSceneInput { id: string; lines: (Omit<VisualCueInput, 'duration'>)[] }
+interface DotNetCallback { invokeMethodAsync(method: string, ...args: unknown[]): Promise<unknown> }
+
+export async function playVisualPreview(
+    progress: HTMLProgressElement,
+    scenes: VisualSceneInput[],
+    previewFrame: HTMLElement | null,
+    captionEl: HTMLElement | null,
+    callback?: DotNetCallback
+): Promise<void> {
+    if (!scenes.length) throw new Error('Load a script before playing the video preview.');
+    stopAudition();
+    stopTimeline();
+    stop();
+
+    const segments: { id: string; start: number; end: number; plan: TimelinePlan; texts: Map<number, string> }[] = [];
+    let cursor = 0;
+    for (const scene of scenes) {
+        if (!scene.lines.length) continue;
+        const texts = new Map(scene.lines.map(l => [l.line, l.text]));
+        const estimated = estimateTimeline(scene.lines);
+        const plan = planTimeline(scene.lines.map((line, idx) => ({
+            ...line,
+            duration: clips.get(line.line)?.duration ?? estimated.cues[idx]?.duration ?? 2.5,
+        })));
+        const dur = plan.duration ?? 2.5;
+        segments.push({ id: scene.id, start: cursor, end: cursor + dur, plan, texts });
+        cursor += dur;
+    }
+    if (!segments.length || cursor <= 0) throw new Error('Add dialogue or narration to play the preview.');
+
+    const total = cursor;
+    progress.max = total;
+    progress.value = 0;
+    const studio = progress.closest<HTMLElement>('.bc-workspace');
+    studio?.style.setProperty('--bc-playhead', '0');
+
+    const startMs = performance.now();
+    let lastSceneId = '';
+    let lastCueLine = -1;
+    const run = { frame: 0, progress, previewFrame, captionEl };
+    visualRun = run;
+
+    const tick = (now: number) => {
+        if (visualRun !== run) return;
+        const elapsed = (now - startMs) / 1000;
+        const clamped = Math.min(total, Math.max(0, elapsed));
+        progress.value = clamped;
+
+        const seg = segments.find(s => clamped >= s.start && clamped < s.end) ?? segments[segments.length - 1];
+        const local = Math.max(0, clamped - seg.start);
+        const segDuration = Math.max(0.1, seg.end - seg.start);
+        studio?.style.setProperty('--bc-playhead', String(Math.min(1, local / segDuration)));
+
+        if (seg.id !== lastSceneId) {
+            lastSceneId = seg.id;
+            void callback?.invokeMethodAsync('OnPreviewSceneChanged', seg.id).catch(() => {});
+        }
+
+        const cue = seg.plan.cues.find(c => c.start !== null && c.end !== null && local >= c.start && local < c.end);
+        if (cue && cue.line !== lastCueLine) {
+            lastCueLine = cue.line;
+            void callback?.invokeMethodAsync('OnPreviewCueChanged', cue.line).catch(() => {});
+        }
+        if (captionEl) captionEl.textContent = cue ? (seg.texts.get(cue.line) ?? '') : '';
+
+        const stage = previewFrame?.querySelector<HTMLElement>('.veranda-stage') ?? null;
+        const actor = cue ? actorFor(cue.speaker, cue.lane, cue.actorId) : null;
+        drawMouths(stage, actor, actor ? 0.28 + 0.62 * Math.abs(Math.sin(elapsed * 12)) : 0);
+
+        if (elapsed < total) {
+            run.frame = requestAnimationFrame(tick);
+        } else {
+            stopVisualPreview();
+            void callback?.invokeMethodAsync('OnPreviewFinished').catch(() => {});
+        }
+    };
+
+    run.frame = requestAnimationFrame(tick);
+}
+
+export async function playTimeline(progress: HTMLProgressElement, lines: LineInput[], stage: HTMLElement | null = null, callback?: DotNetCallback): Promise<void> {
     const plan = getSceneTimeline(lines);
     if (plan.duration === null || !plan.cues.length) throw new Error('Generate every line in this scene before playing its timeline.');
     stopAudition();
@@ -211,14 +304,19 @@ export async function playTimeline(progress: HTMLProgressElement, lines: LineInp
     const run = {nodes, frame: 0, progress, stage};
     drawMouths(stage,null,0);
     timeline = run;
+    let lastCueLine = -1;
     const tick = () => {
         if (timeline !== run) return;
         const elapsed = ctx.currentTime - start;
         progress.value = Math.min(duration, Math.max(0, elapsed));
         studio?.style.setProperty("--bc-playhead", String(progress.value / duration));
+        const index = plan.cues.findIndex(c => c.start !== null && c.end !== null && elapsed >= c.start && elapsed < c.end);
+        const cue = index < 0 ? null : plan.cues[index];
+        if (cue && cue.line !== lastCueLine) {
+            lastCueLine = cue.line;
+            void callback?.invokeMethodAsync('OnPreviewCueChanged', cue.line).catch(() => {});
+        }
         if (stage) {
-            const index = plan.cues.findIndex(c => c.start !== null && c.end !== null && elapsed >= c.start && elapsed < c.end);
-            const cue = index < 0 ? null : plan.cues[index];
             const actor = cue ? actorFor(cue.speaker,cue.lane,cue.actorId) : null;
             drawMouths(stage,actor,actor && cue?.start !== null && cue?.start !== undefined
                 ? mouthAmount(buffers[index], elapsed - cue.start) : 0);
@@ -239,7 +337,7 @@ export async function playTimeline(progress: HTMLProgressElement, lines: LineInp
     }
 }
 
-export async function exportVerandaScene(stage:HTMLElement, lines:LineInput[]):Promise<number> {
+export async function exportVerandaScene(stage:HTMLElement, lines:LineInput[], cueStages?:HTMLElement | null):Promise<number> {
     if (!stage) throw new Error('Open the illustrated veranda preview first.');
     const plan=getSceneTimeline(lines);
     if (plan.duration === null || plan.duration>60)
@@ -255,7 +353,7 @@ export async function exportVerandaScene(stage:HTMLElement, lines:LineInput[]):P
         if(!take)throw new Error('A voice clip is missing.');
         buffers.push(await ctx.decodeAudioData(await take.blob.arrayBuffer()));
     }
-    return convertAndDownload(await recordVeranda(ctx,stage,plan,buffers));
+    return convertAndDownload(await recordVeranda(ctx,stage,plan,buffers,cueStages));
 }
 
 export async function saveProject(metadata: ProjectMeta): Promise<void> {
@@ -316,7 +414,7 @@ export async function exportFilm(stage:HTMLElement | null, scenes:QueueScene[], 
                 if(!line) throw new Error('A scene audio take is missing.');
                 buffers.push(await ctx.decodeAudioData(await line.blob.arrayBuffer()));
             }
-            const webm=await recordVeranda(ctx,sceneStages[i],plans[i],buffers);
+            const webm=await recordVeranda(ctx,sceneStages[i],plans[i],buffers,stages);
             await jobCall(path+'/scene/'+i,webm);
             progress.value=i+1;
         }

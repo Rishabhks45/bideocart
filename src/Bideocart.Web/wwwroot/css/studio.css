@@ -104,3 +104,12 @@ body{background:#17181d!important;color:#eeedf5!important}
 .bc-speaker-voice select{width:100%;text-overflow:ellipsis}
 .bc-speaker-voice details ol{max-height:12rem;overflow:auto;padding-left:1.25rem}
 .bc-track>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bc-prompt-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.bc-prompt-options label{display:grid;gap:4px}
+.bc-prompt{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.45 ui-monospace,monospace;background:#16171d;border:1px solid var(--bc-border);border-radius:6px;padding:10px;max-height:260px;overflow:auto;margin-top:8px}
+.bc-append-part{display:grid;gap:8px;margin-top:8px}
+.bc-append-part textarea{min-height:110px}
+.bc-preview-caption{min-height:22px;margin:0 0 6px;font-size:12px;color:#fff4dc;text-align:center;line-height:1.35;overflow-wrap:anywhere}
+.bc-audio-cta{margin-top:8px;padding:9px 10px;border:1px solid var(--bc-border);border-radius:7px;background:#202128;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--bc-muted)}
+.bc-audio-cta strong{color:var(--bc-text);font-weight:600}
+@media(max-width:770px){.bc-prompt-options{grid-template-columns:minmax(0,1fr)}}

@@ -7,11 +7,36 @@ const providers = ['elevenlabs', 'openai'];
 const localDirectory = process.platform === 'win32' && process.env.LOCALAPPDATA
   ? join(process.env.LOCALAPPDATA, 'Bideocart') : join(homedir(), '.bideocart');
 export const defaultVoiceSettingsFile = join(localDirectory, 'voice-settings.json');
+export const defaultAppSettingsFiles = [
+  'appsettings.json',
+  'appsettings.Development.json',
+  'appsettings.Local.json',
+  'src/Bideocart.Server/appsettings.json',
+  'src/Bideocart.Server/appsettings.Development.json',
+  'src/Bideocart.Server/appsettings.Local.json',
+];
 
 function fail(status, message) { return Object.assign(new Error(message),{status}); }
 function validKey(key) { return typeof key === 'string' && /^[\x21-\x7e]{8,512}$/.test(key); }
 
-export async function openVoiceSettings(file, env = process.env) {
+async function loadAppSettingsKeys(files) {
+  const result = {};
+  for (const file of files) {
+    try {
+      const data = JSON.parse(await readFile(file, 'utf8'));
+      if (!data || typeof data !== 'object' || Array.isArray(data)) continue;
+      const eleven = data.VoiceProviders?.ElevenLabs?.ApiKey ?? data.ElevenLabs?.ApiKey ?? data.ELEVENLABS_API_KEY;
+      const openai = data.VoiceProviders?.OpenAI?.ApiKey ?? data.OpenAI?.ApiKey ?? data.OPENAI_API_KEY;
+      if (typeof eleven === 'string' && eleven.trim()) result.elevenlabs = eleven.trim();
+      if (typeof openai === 'string' && openai.trim()) result.openai = openai.trim();
+    } catch (error) {
+      if (error.code !== 'ENOENT') continue;
+    }
+  }
+  return result;
+}
+
+export async function openVoiceSettings(file, env = process.env, appSettingsFiles = defaultAppSettingsFiles) {
   let saved = {};
   let pending = false;
   try {
@@ -22,7 +47,8 @@ export async function openVoiceSettings(file, env = process.env) {
   } catch (error) {
     if (error.code !== 'ENOENT') throw new Error('Could not read the local voice settings file.');
   }
-  const envKey = provider => (provider === 'openai' ? env.OPENAI_API_KEY : env.ELEVENLABS_API_KEY)?.trim();
+  const appKeys = await loadAppSettingsKeys(appSettingsFiles);
+  const envKey = provider => ((provider === 'openai' ? env.OPENAI_API_KEY : env.ELEVENLABS_API_KEY)?.trim() || appKeys[provider]);
   const key = provider => saved[provider] ?? envKey(provider);
   const state = () => ({
     configured: Boolean(key('elevenlabs')),

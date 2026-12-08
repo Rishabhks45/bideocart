@@ -18,3 +18,19 @@ export function planTimeline(input: readonly TimelineInput[]): TimelinePlan {
     });
     return {cues, duration: input.length ? cursor : null, pendingCount};
 }
+
+export function estimateCueDuration(text: string): number {
+    const words = text.trim().split(/\s+/u).filter(Boolean).length;
+    return Number(Math.max(2.2, Math.min(12, words * 0.42 + 0.7)).toFixed(2));
+}
+
+export interface VisualCueInput extends TimelineInput { text: string }
+
+export function estimateTimeline(input: readonly Omit<VisualCueInput, 'duration'>[]): TimelinePlan {
+    return planTimeline(input.map(entry => ({
+        line: entry.line,
+        lane: entry.lane,
+        speaker: entry.speaker,
+        duration: estimateCueDuration(entry.text),
+    })));
+}

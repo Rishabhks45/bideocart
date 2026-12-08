@@ -88,20 +88,39 @@
       </section>
       <section class="bc-preview" aria-label="Scene preview">
         <div class="bc-panel-head"><h2>Scene Preview</h2><span class="bc-chip">9:16</span></div>
-        <div class="bc-preview-frame">
+        <div class="bc-preview-frame" @ref="previewFrame">
           @if (ActiveStudioScene is ScriptScene previewScene && HasSceneArtwork)
           {
             @if (UsesOriginalArt(previewScene)) { <VerandaStage @ref="verandaStage" /> }
-            else { <CastStage @ref="castStage" Actors="@ActorsFor(previewScene)" /> }
+            else { <CastStage @ref="castStage" Actors="@ActivePreviewActors(previewScene)" SceneId="@previewScene.Id" Visual="@ActivePreviewVisual(previewScene)" /> }
           }
           else { <div class="bc-preview-empty"><span>9:16</span><p>@(scriptDraft is null ? "Load a scene to preview." : "Assign each character an illustration in Cast & Voices (up to four per scene).")</p></div> }
         </div>
+        <p class="bc-preview-caption" @ref="previewCaption" aria-live="off"></p>
         <div class="bc-transport">
-          <button type="button" aria-label="Play timeline" title="Play timeline" disabled="@(voiceBusy || sceneTimeline?.Duration is null)" @onclick="PlaySceneTimeline"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4 2.5L13 8l-9 5.5z"/></svg></button>
-          <button type="button" aria-label="Stop timeline" title="Stop timeline" @onclick="StopSceneTimeline"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect fill="currentColor" x="4" y="4" width="8" height="8" rx="1"/></svg></button>
-          <span>@(sceneTimeline?.Duration is double secs ? Seconds(secs) : "No audio timing")</span>
+          <button type="button" class="bc-primary" aria-label="Play video" title="Play video preview" disabled="@(voiceBusy || scriptDraft is null)" @onclick="PlayStoryVideo">▶ Play video</button>
+          <button type="button" aria-label="Play timeline" title="Play synced audio timeline" disabled="@(voiceBusy || sceneTimeline?.Duration is null)" @onclick="PlaySceneTimeline"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4 2.5L13 8l-9 5.5z"/></svg></button>
+          <button type="button" aria-label="Stop timeline" title="Stop playback" @onclick="StopSceneTimeline"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect fill="currentColor" x="4" y="4" width="8" height="8" rx="1"/></svg></button>
+          <span>@(sceneTimeline?.Duration is double secs ? Seconds(secs) : previewPlaying ? "Playing preview…" : scriptDraft is not null ? "Preview ready" : "No story loaded")</span>
           <progress aria-label="Timeline playback progress" @ref="sceneProgress" value="0" max="1"></progress>
         </div>
+        @if (scriptDraft is not null)
+        {
+          <div class="bc-audio-cta" data-testid="studio-audio-cta">
+            @if (PendingAudioCount > 0)
+            {
+              <span><strong>@(voiceSettings is null ? "Video ready · Connect server for AI audio" : $"Video ready · {PendingAudioCount} line(s) awaiting audio")</strong></span>
+              <div class="bc-actions">
+                <button type="button" class="bc-primary" disabled="@(voiceBusy || voiceSettings is null)" @onclick="QuickGenerateAudio">Generate audio</button>
+                <button type="button" disabled="@voiceBusy" @onclick='() => SelectStudio("voices")'>Voice settings</button>
+              </div>
+            }
+            else
+            {
+              <span><strong>Audio ready · @readyLines.Count/@scriptDraft.LineCount line(s) generated</strong></span>
+            }
+          </div>
+        }
         <audio controls preload="none" @ref="lineAudio" hidden="@(voicePreviewLabel is null)" aria-label="Selected line audio"></audio>
       </section>
     </div>
@@ -144,19 +163,50 @@
       <label for="project-name">Project name</label><input id="project-name" maxlength="100" @bind="projectName" @bind:event="oninput" disabled="@voiceBusy" />
       <button type="button" class="bc-primary" disabled="@(voiceBusy || scriptDraft is null || string.IsNullOrWhiteSpace(projectName))" @onclick="SaveProject">Save project</button>
       <label for="saved-project">Saved project</label><select id="saved-project" @bind="selectedProject" disabled="@voiceBusy"><option value="">Select a project</option>@foreach (var name in projectNames) { <option value="@name">@name</option> }</select>
-      <button type="button" disabled="@(voiceBusy || string.IsNullOrEmpty(selectedProject))" @onclick="OpenProject">Open project</button>
+      <div class="bc-actions">
+        <button type="button" disabled="@(voiceBusy || string.IsNullOrEmpty(selectedProject))" @onclick="OpenProject">Open project</button>
+        <button type="button" disabled="@(voiceBusy || string.IsNullOrEmpty(selectedProject))" @onclick="DeleteProject">Delete project</button>
+      </div>
     </div>
     @if (projectStatus is not null) { <p role="status">@projectStatus</p> }
     @if (projectError is not null) { <p role="alert" class="bc-form-error">@projectError</p> }
   </section>
   <section class="bc-subview" aria-label="Dialogue script intake" hidden="@(studioView != "story")">
-    <div class="bc-page-head"><p class="bc-kicker">SCRIPT INTAKE</p><h1>Add your story</h1><p>Put <code># Characters</code> first, then <code># Story</code> and <code># Scene 1: Title</code>. Write one <code>Speaker: dialogue</code> per line.</p></div>
+    <div class="bc-page-head"><p class="bc-kicker">SCRIPT INTAKE</p><h1>Add your story</h1><p>Copy the single-JSON AI prompt, paste the generated JSON storyboard (or a <code># Scene</code> text script), and review scenes.</p></div>
     <div class="bc-intake-grid">
       <div class="bc-form-card">
+        <h2>AI Storyboard Prompt (Single JSON)</h2>
+        <p>Copy this prompt into ChatGPT, Gemini, or Claude: it asks your topic (or pitches <code>IDEAS</code>), then outputs one complete JSON storyboard with cast, scenes, camera, actions, and narration.</p>
+        <div class="bc-prompt-options">
+          <label>Style
+            <select aria-label="Prompt style" value="@promptStyle" @onchange="ChangePromptStyle" disabled="@(!ready || voiceBusy)">
+              <option value="mythology">Mythology</option>
+              <option value="paper">Paper fable</option>
+              <option value="folk">Folklore</option>
+            </select>
+          </label>
+          <label>Language
+            <select aria-label="Prompt language" value="@promptLanguage" @onchange="ChangePromptLanguage" disabled="@(!ready || voiceBusy)">
+              <option value="hindi">Hindi</option>
+              <option value="english">English</option>
+            </select>
+          </label>
+          <label>Length
+            <select aria-label="Prompt length" value="@promptLength" @onchange="ChangePromptLength" disabled="@(!ready || voiceBusy)">
+              <option value="short">Short (6–10 scenes)</option>
+              <option value="medium">Medium (12–16 scenes)</option>
+            </select>
+          </label>
+        </div>
+        <div class="bc-actions">
+          <button type="button" class="bc-primary" disabled="@(!ready || voiceBusy || string.IsNullOrEmpty(aiPromptText))" @onclick="CopyAiPrompt">Copy AI prompt</button>
+        </div>
+        @if (promptStatus is not null) { <p role="status">@promptStatus</p> }
+        <details><summary>View AI prompt</summary><pre class="bc-prompt">@aiPromptText</pre></details>
         <label for="dialogue-input">Paste your script</label>
-        <textarea id="dialogue-input" disabled="@voiceBusy" value="@dialogueScript" @oninput="ChangeDialogue" rows="11" maxlength="250000" spellcheck="false" placeholder="# Scene 1: The veranda"></textarea>
+        <textarea id="dialogue-input" disabled="@voiceBusy" value="@dialogueScript" @oninput="ChangeDialogue" rows="11" maxlength="250000" spellcheck="false" placeholder='{"style":"paper","title":"...","cast":{...},"scenes":[...]}'></textarea>
         <label class="bc-file">Import text script<input type="file" accept=".txt,text/plain" @ref="dialogueFile" disabled="@(!ready || voiceBusy)" @onchange="UploadDialogue" /></label>
-        <div class="bc-actions"><button type="button" disabled="@(!ready || voiceBusy)" @onclick="LoadCastExample">Load cast-first example</button><button type="button" class="bc-primary" disabled="@(!ready || voiceBusy || string.IsNullOrWhiteSpace(dialogueScript))" @onclick="ReviewDialogue">Review scenes</button><button type="button" disabled="@(!ready || voiceBusy)" @onclick="LoadDialogueExample">Try the Hindi dialogue sample</button></div>
+        <div class="bc-actions"><button type="button" disabled="@(!ready || voiceBusy)" @onclick="LoadJsonExample">Load JSON example</button><button type="button" disabled="@(!ready || voiceBusy)" @onclick="LoadCastExample">Load cast-first example</button><button type="button" class="bc-primary" disabled="@(!ready || voiceBusy || string.IsNullOrWhiteSpace(dialogueScript))" @onclick="ReviewDialogue">Review scenes</button><button type="button" disabled="@(!ready || voiceBusy)" @onclick="LoadDialogueExample">Try the Hindi dialogue sample</button></div>
         @if (dialogueError is not null) { <p class="bc-form-error" role="alert">@dialogueError</p> }
       </div>
       <div class="bc-form-card">
@@ -299,7 +349,13 @@
       @foreach (var scene in scriptDraft.Scenes)
       {
         @if (UsesOriginalArt(scene)) { <VerandaStage SceneId="@scene.Id" @key="scene.Id" /> }
-        else { <CastStage Actors="@ActorsFor(scene)" SceneId="@scene.Id" @key="scene.Id" /> }
+        else { <CastStage Actors="@ActorsFor(scene)" SceneId="@scene.Id" Visual="@scene.Visual" @key="scene.Id" /> }
+        @foreach (var cue in scene.Cues.Where(c => c.Visual is not null))
+        {
+          <div data-stage-cue="@cue.SourceLine" @key="cue.SourceLine">
+            <CastStage Actors="@ActorsForVisual(cue.Visual!)" SceneId="@scene.Id" Visual="@cue.Visual" />
+          </div>
+        }
       }
     }
   </div>
@@ -356,14 +412,25 @@
     private void BeginLineEdit(ScriptCue cue) { editorSelectedLine = cue.SourceLine; lineEditText = cue.Text; lineEditOpen = true; }
     private async Task ApplyLineEdit()
     {
-        if (voiceBusy || SelectedStudioCue is not ScriptCue cue || string.IsNullOrWhiteSpace(lineEditText)) return;
-        var lines = dialogueScript.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
-        if (cue.SourceLine > lines.Length) return;
-        var row = lines[cue.SourceLine - 1];
-        var colon = row.IndexOfAny([':', '：']);
-        if (colon < 0) return;
-        lines[cue.SourceLine - 1] = row[..(colon + 1)] + " " + lineEditText.Trim();
-        dialogueScript = string.Join('\n', lines);
+        if (voiceBusy || SelectedStudioCue is not ScriptCue cue || string.IsNullOrWhiteSpace(lineEditText) || intake is null) return;
+        if (scriptDraft?.Format == "json")
+        {
+            try
+            {
+                dialogueScript = await intake.InvokeAsync<string>("updateJsonSceneSay", dialogueScript, cue.SourceLine, lineEditText.Trim());
+            }
+            catch (JSException ex) { dialogueError = FirstLine(ex.Message); return; }
+        }
+        else
+        {
+            var lines = dialogueScript.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            if (cue.SourceLine > lines.Length) return;
+            var row = lines[cue.SourceLine - 1];
+            var colon = row.IndexOfAny([':', '：']);
+            if (colon < 0) return;
+            lines[cue.SourceLine - 1] = row[..(colon + 1)] + " " + lineEditText.Trim();
+            dialogueScript = string.Join('\n', lines);
+        }
         readyLines.Remove(cue.SourceLine);
         if (timelineSceneId is not null) reviewedScenes.Remove(timelineSceneId);
         if (voicePreview is not null) await voicePreview.InvokeVoidAsync("discardLines", (object)new[] {cue.SourceLine});
@@ -374,6 +441,10 @@
     private async Task GenerateStudioVoice(ScriptSpeaker s, ScriptCue cue) { ChooseDialogue(cue); await GenerateVoice(s,cue); }
 
     private ElementReference sceneProgress;
+    private ElementReference previewFrame;
+    private ElementReference previewCaption;
+    private DotNetObjectReference<StoryboardStudio>? previewCallback;
+    private bool previewPlaying;
     private VerandaStage? verandaStage;
     private CastStage? castStage;
     private IJSObjectReference? characterLibrary;
@@ -416,8 +487,12 @@
         if (reference.StartsWith("saved:",StringComparison.OrdinalIgnoreCase))
             return designs.FirstOrDefault(x => !x.BuiltIn && (x.Id.Equals(reference[6..].Trim(),StringComparison.OrdinalIgnoreCase) ||
                 x.Name.Equals(reference[6..].Trim(),StringComparison.OrdinalIgnoreCase)));
-        return designs.FirstOrDefault(x => x.Id == BuiltinByName(speaker.Name))
+        var resolved = designs.FirstOrDefault(x => x.Id == BuiltinByName(speaker.Name))
             ?? designs.FirstOrDefault(x => !x.BuiltIn && x.Name.Equals(speaker.Name,StringComparison.OrdinalIgnoreCase));
+        if (resolved is not null) return resolved;
+        if (speaker.AutoProfile is CastDesign auto)
+            return new CastProfile(speaker.Id, speaker.Name, speaker.Appearance ?? "", auto.Skin, auto.Hair, auto.Outfit, auto.HairStyle, auto.Beard, false);
+        return null;
     }
 
     private IEnumerable<CastProfile> CharacterOptions(ScriptSpeaker speaker)
@@ -446,11 +521,29 @@
         await RefreshTimeline();
     }
 
-    private List<SceneActor> ActorsFor(ScriptScene scene) => SceneSpeakers(scene).Where(s=>s.Role=="character")
-        .Select(s=>(Speaker:s, Profile:ProfileFor(s))).Where(x=>x.Profile is not null)
-        .Select(x=>new SceneActor(x.Speaker.Id,x.Speaker.Name,x.Profile!)).ToList();
+    private List<SceneActor> ActorsForVisual(SceneVisualState visual)
+    {
+        if (visual.People is not { Count: > 0 } people || scriptDraft is null) return [];
+        var byId = scriptDraft.Speakers.ToDictionary(s => s.Id);
+        return people
+            .Select(p => (Person: p, Profile: byId.TryGetValue(p.Id, out var sp) ? ProfileFor(sp) : null))
+            .Where(x => x.Profile is not null)
+            .Select(x => new SceneActor(x.Person.Id, x.Person.Name, x.Profile!, x.Person.Mood, x.Person.Hold))
+            .ToList();
+    }
+    private SceneVisualState? ActivePreviewVisual(ScriptScene scene) => SelectedStudioCue?.Visual ?? scene.Visual;
+    private List<SceneActor> ActivePreviewActors(ScriptScene scene) =>
+        SelectedStudioCue?.Visual is SceneVisualState v ? ActorsForVisual(v) : ActorsFor(scene);
+    private List<SceneActor> ActorsFor(ScriptScene scene)
+    {
+        if (scene.Visual is SceneVisualState v && v.People is { Count: > 0 }) return ActorsForVisual(v);
+        return SceneSpeakers(scene).Where(s => s.Role == "character")
+            .Select(s => (Speaker: s, Profile: ProfileFor(s))).Where(x => x.Profile is not null)
+            .Select(x => new SceneActor(x.Speaker.Id, x.Speaker.Name, x.Profile!)).ToList();
+    }
     private bool UsesOriginalArt(ScriptScene scene)
     {
+        if (scene.Visual is not null || scene.Cues.Any(c => c.Visual is not null)) return false;
         var cast = SceneSpeakers(scene).Where(s=>s.Role=="character").ToArray();
         return cast.Length > 0 && scriptDraft?.Speakers.All(s=>s.CharacterRef is null) == true &&
             scriptDraft.Speakers.Count(s=>s.Role=="character")==2 &&
@@ -460,6 +553,8 @@
     }
     private bool IsSupported(ScriptScene scene)
     {
+        if (scene.Cues.Any(c => c.Visual is not null)) return scene.Cues.All(c => (c.Visual?.People?.Count ?? 0) <= 4);
+        if (scene.Visual is not null) return ActorsFor(scene).Count <= 4;
         var people=SceneSpeakers(scene).Where(s=>s.Role=="character").ToArray();
         return people.Length <= 4 && people.All(s=>ProfileFor(s) is not null);
     }
@@ -524,6 +619,23 @@
             await RefreshTimeline();
             studioView = "editor"; lineEditOpen = false;
             projectStatus = "Opened “" + saved.Name + "”.";
+        }
+        catch (JSException ex) { projectError = FirstLine(ex.Message); }
+        finally { voiceBusy = false; }
+    }
+
+    private async Task DeleteProject()
+    {
+        if (voicePreview is null || voiceBusy || string.IsNullOrWhiteSpace(selectedProject)) return;
+        voiceBusy = true; projectStatus = null; projectError = null;
+        try
+        {
+            var removed = selectedProject;
+            await voicePreview.InvokeVoidAsync("deleteStoredProject", removed);
+            await ReadProjectNames();
+            selectedProject = "";
+            if (string.Equals(projectName.Trim(), removed, StringComparison.Ordinal)) projectName = "";
+            projectStatus = "Deleted “" + removed + "” from this browser.";
         }
         catch (JSException ex) { projectError = FirstLine(ex.Message); }
         finally { voiceBusy = false; }
@@ -598,10 +710,91 @@
     private async Task PlaySceneTimeline()
     {
         if (voicePreview is null || voiceBusy || sceneTimeline?.Duration is null) return;
+        previewPlaying = false;
+        previewCallback ??= DotNetObjectReference.Create(this);
         voiceBusy = true; voiceError = null; voicePreviewLabel = null; selectedVoiceLine = null;
-        try { await voicePreview.InvokeVoidAsync("playTimeline", sceneProgress, TimelineInputs(), PreviewRoot); }
+        try { await voicePreview.InvokeVoidAsync("playTimeline", sceneProgress, TimelineInputs(), PreviewRoot, previewCallback); }
         catch (JSException ex) { voiceError = FirstLine(ex.Message); }
         finally { voiceBusy = false; }
+    }
+
+    private sealed record VisualCuePayload(int Line, string Lane, string Speaker, string? ActorId, string Text);
+    private sealed record VisualScenePayload(string Id, VisualCuePayload[] Lines);
+
+    private async Task PlayStoryVideo()
+    {
+        if (voicePreview is null || voiceBusy || scriptDraft is null) return;
+        if (sceneTimeline?.Duration is not null)
+        {
+            await PlaySceneTimeline();
+            return;
+        }
+        voiceError = null;
+        var cast = scriptDraft.Speakers.ToDictionary(s => s.Id);
+        var startIndex = ActiveStudioScene is ScriptScene current ? Math.Max(0, scriptDraft.Scenes.IndexOf(current)) : 0;
+        var payload = scriptDraft.Scenes.Skip(startIndex).Select(scene =>
+        {
+            var original = UsesOriginalArt(scene);
+            var lines = scene.Cues.Select(c =>
+            {
+                var s = cast[c.SpeakerId];
+                var actorId = s.Role == "narrator" ? null : original ? BuiltinByName(s.Name) : s.Id;
+                return new VisualCuePayload(c.SourceLine, s.Role, s.Name, actorId, c.Text);
+            }).ToArray();
+            return new VisualScenePayload(scene.Id, lines);
+        }).ToArray();
+        previewCallback ??= DotNetObjectReference.Create(this);
+        previewPlaying = true;
+        try
+        {
+            await voicePreview.InvokeVoidAsync("playVisualPreview", sceneProgress, payload, previewFrame, previewCaption, previewCallback);
+        }
+        catch (JSException ex)
+        {
+            previewPlaying = false;
+            voiceError = FirstLine(ex.Message);
+        }
+    }
+
+    [JSInvokable]
+    public async Task OnPreviewSceneChanged(string sceneId)
+    {
+        if (scriptDraft?.Scenes.Any(s => s.Id == sceneId) != true) return;
+        timelineSceneId = sceneId;
+        editorSelectedLine = ActiveStudioScene?.Cues.FirstOrDefault()?.SourceLine;
+        await RefreshTimeline();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public Task OnPreviewCueChanged(int sourceLine)
+    {
+        editorSelectedLine = sourceLine;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public Task OnPreviewFinished()
+    {
+        previewPlaying = false;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    private int PendingAudioCount => scriptDraft is null ? 0 : Math.Max(0, scriptDraft.LineCount - readyLines.Count);
+
+    private async Task QuickGenerateAudio()
+    {
+        if (voicePreview is null || voiceBusy || scriptDraft is null || voiceSettings is null) return;
+        if (!catalogRequested && voiceSettings.Providers.GetValueOrDefault("elevenlabs") == true)
+            await LoadVoiceCatalog();
+        AutoAssignVoices();
+        if (MissingAssignedSpeakers > 0)
+        {
+            voiceStatus = $"Assign a voice to {MissingAssignedSpeakers} speaker(s) first, then click Generate All Voices.";
+            await SelectStudio("voices");
+            return;
+        }
+        await GenerateAllVoices();
     }
 
     private async Task ExportVeranda()
@@ -611,15 +804,24 @@
         voiceStatus = "Recording and encoding the scene. Keep this tab open.";
         try
         {
-            await voicePreview.InvokeAsync<long>("exportVerandaScene", stage, TimelineInputs());
+            var hasCueVisuals = ActiveStudioScene?.Cues.Any(c => c.Visual is not null) == true;
+            if (hasCueVisuals)
+            {
+                onFilmStageRendered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                filmPreparing = true;
+                await InvokeAsync(StateHasChanged);
+                await onFilmStageRendered.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            }
+            await voicePreview.InvokeAsync<long>("exportVerandaScene", stage, TimelineInputs(), hasCueVisuals ? filmStages : null);
             voiceStatus = "Scene MP4 downloaded.";
         }
         catch (JSException ex) { voiceStatus = null; voiceError = FirstLine(ex.Message); }
-        finally { voiceBusy = false; }
+        finally { voiceBusy = false; filmPreparing = false; onFilmStageRendered = null; }
     }
 
     private async Task StopSceneTimeline()
     {
+        previewPlaying = false;
         if (voicePreview is not null) await voicePreview.InvokeVoidAsync("stopTimeline");
     }
 
@@ -633,10 +835,11 @@
     private string dialogueScript = "";
     private string? dialogueError;
     private ScriptDraft? scriptDraft;
-    private sealed record ScriptDraft(List<ScriptScene> Scenes, List<ScriptSpeaker> Speakers, int LineCount);
-    private sealed record ScriptScene(string Id, string Title, List<ScriptCue> Cues);
-    private sealed record ScriptSpeaker(string Id, string Name, string Role, string? CharacterRef = null, string? Appearance = null);
-    private sealed record ScriptCue(string SpeakerId, string Text, int SourceLine);
+    private sealed record CastDesign(string Skin, string Hair, string Outfit, string HairStyle, bool Beard);
+    private sealed record ScriptDraft(List<ScriptScene> Scenes, List<ScriptSpeaker> Speakers, int LineCount, string? Title = null, string? Format = null);
+    private sealed record ScriptScene(string Id, string Title, List<ScriptCue> Cues, SceneVisualState? Visual = null);
+    private sealed record ScriptSpeaker(string Id, string Name, string Role, string? CharacterRef = null, string? Appearance = null, CastDesign? AutoProfile = null);
+    private sealed record ScriptCue(string SpeakerId, string Text, int SourceLine, SceneVisualState? Visual = null);
     private bool ready;
     private static string Num(double value) => value.ToString("0.00", CultureInfo.InvariantCulture);
 
@@ -648,6 +851,7 @@
             intake = await JS.InvokeAsync<IJSObjectReference>("import", "./js/script-intake.js");
             voicePreview = await JS.InvokeAsync<IJSObjectReference>("import", "./js/voice-preview.js");
             characterLibrary = await JS.InvokeAsync<IJSObjectReference>("import", "./js/character-library.js");
+            await RefreshStoryPrompt();
             await RefreshCharacterLibrary();
             ready = true;
             try { voiceSettings = await voicePreview.InvokeAsync<VoiceSettings>("getVoiceSettings"); } catch(JSException) { /* F5 can run without the local bridge. */ }
@@ -935,9 +1139,13 @@
         dialogueError = null;
         if (readyLines.Count != 0) await ResetVoicePreviews();
         else reviewedScenes.Clear();
-        if (!(current.TrimStart().StartsWith("# Characters",StringComparison.OrdinalIgnoreCase) ||
-              current.TrimStart().StartsWith("# Cast",StringComparison.OrdinalIgnoreCase) ||
-              current.TrimStart().StartsWith("# पात्र",StringComparison.Ordinal))) return;
+        timelineSceneId = null;
+        var trimmed = current.TrimStart();
+        if (!(trimmed.StartsWith("{", StringComparison.Ordinal) ||
+              trimmed.StartsWith("```json", StringComparison.OrdinalIgnoreCase) ||
+              trimmed.StartsWith("# Characters",StringComparison.OrdinalIgnoreCase) ||
+              trimmed.StartsWith("# Cast",StringComparison.OrdinalIgnoreCase) ||
+              trimmed.StartsWith("# पात्र",StringComparison.Ordinal))) return;
         pendingPromptReview = new();
         var token = pendingPromptReview.Token;
         try
@@ -960,6 +1168,7 @@
             var parsed = await intake.InvokeAsync<ScriptDraft>("reviewScript", submitted);
             if (submitted != dialogueScript) return;
             scriptDraft = parsed;
+            if (!string.IsNullOrWhiteSpace(scriptDraft.Title) && (scriptDraft.Format == "json" || string.IsNullOrWhiteSpace(projectName))) projectName = scriptDraft.Title!;
             if (!scriptDraft.Scenes.Any(c => c.Id == timelineSceneId)) timelineSceneId = scriptDraft.Scenes.First().Id;
             if (SelectedStudioCue is null) editorSelectedLine = ActiveStudioScene?.Cues.FirstOrDefault()?.SourceLine;
             AutoAssignVoices();
@@ -984,6 +1193,41 @@
         catch (JSException ex) { dialogueError = FirstLine(ex.Message); }
     }
 
+    private async Task LoadJsonExample()
+    {
+        if (intake is null || voiceBusy) return;
+        try { await ResetVoicePreviews(); sceneCast.Clear(); auditionLines.Clear(); dialogueScript = await intake.InvokeAsync<string>("jsonSampleScript"); projectName = ""; await ReviewDialogue(); }
+        catch (JSException ex) { dialogueError = FirstLine(ex.Message); }
+    }
+
+    private string promptStyle = "mythology";
+    private string promptLanguage = "hindi";
+    private string promptLength = "short";
+    private string aiPromptText = "";
+    private string? promptStatus;
+
+    private async Task RefreshStoryPrompt()
+    {
+        if (intake is null) return;
+        aiPromptText = await intake.InvokeAsync<string>("buildStoryPrompt", new { style = promptStyle, language = promptLanguage, length = promptLength });
+    }
+
+    private Task ChangePromptStyle(ChangeEventArgs e) { promptStyle = e.Value?.ToString() ?? "mythology"; promptStatus = null; return RefreshStoryPrompt(); }
+    private Task ChangePromptLanguage(ChangeEventArgs e) { promptLanguage = e.Value?.ToString() ?? "hindi"; promptStatus = null; return RefreshStoryPrompt(); }
+    private Task ChangePromptLength(ChangeEventArgs e) { promptLength = e.Value?.ToString() ?? "short"; promptStatus = null; return RefreshStoryPrompt(); }
+
+    private async Task CopyAiPrompt()
+    {
+        if (intake is null || string.IsNullOrEmpty(aiPromptText)) return;
+        dialogueError = null;
+        try
+        {
+            await intake.InvokeVoidAsync("copyPromptText", aiPromptText);
+            promptStatus = "AI story prompt copied. Paste it into ChatGPT, Gemini, or Claude.";
+        }
+        catch (JSException ex) { promptStatus = null; dialogueError = FirstLine(ex.Message); }
+    }
+
     private async Task UploadDialogue()
     {
         if (intake is null || voiceBusy) return;
@@ -1003,6 +1247,7 @@
         {
             pendingPromptReview?.Cancel();
             pendingPromptReview?.Dispose();
+            previewCallback?.Dispose();
             if (characterLibrary is not null) await characterLibrary.DisposeAsync();
             if (intake is not null) await intake.DisposeAsync();
             if (voicePreview is not null) { await voicePreview.InvokeVoidAsync("disposeVoicePreviews"); await voicePreview.DisposeAsync(); }

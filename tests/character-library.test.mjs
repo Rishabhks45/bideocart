@@ -35,3 +35,21 @@ test('built-ins survive reload and custom designs can be saved and reused by sta
     assert.throws(()=>generateCharacter('Chandar','blue clothes'),/reserved/);
     assert.throws(()=>generateCharacter('Unknown','standing under a tree'),/supported feature/);
 });
+
+test('generates valid custom IDs when crypto.randomUUID is unavailable on plain HTTP origins', async () => {
+    storage();
+    const realCrypto = globalThis.crypto;
+    const getRandomValues = realCrypto.getRandomValues.bind(realCrypto);
+    Object.defineProperty(globalThis, 'crypto', {
+        configurable: true,
+        value: { getRandomValues },
+    });
+    try {
+        const created = generateCharacter('HTTP Hero', 'short black hair, blue outfit');
+        assert.match(created.id, /^custom-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+        const saved = await saveCharacter(created);
+        assert.equal(saved.id, created.id);
+    } finally {
+        delete globalThis.crypto;
+    }
+});

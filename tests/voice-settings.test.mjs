@@ -27,3 +27,21 @@ test('saved keys persist on disk but never enter public status; removal restores
   await assert.rejects(restarted.update('unknown','fixture-saved-key'),{status:400});
   await assert.rejects(restarted.update('openai','key\nwith\nlines'),{status:400});
 });
+
+test('reads voice provider keys from appsettings.json when env and saved keys are absent', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'bideocart-appsettings-test-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { writeFile } = await import('node:fs/promises');
+  const appFile = join(dir, 'appsettings.json');
+  await writeFile(appFile, JSON.stringify({
+    VoiceProviders: {
+      ElevenLabs: { ApiKey: 'sk_test_from_appsettings' },
+      OpenAI: { ApiKey: 'sk-proj-openai-appsettings' },
+    },
+  }));
+  const settings = await openVoiceSettings(join(dir, 'missing.json'), {}, [appFile]);
+  assert.equal(settings.key('elevenlabs'), 'sk_test_from_appsettings');
+  assert.equal(settings.key('openai'), 'sk-proj-openai-appsettings');
+  assert.deepEqual(settings.state().providers, { elevenlabs: true, openai: true });
+  assert.deepEqual(settings.state().saved, { elevenlabs: false, openai: false });
+});

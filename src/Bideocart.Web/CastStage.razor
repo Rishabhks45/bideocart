@@ -1,23 +1,119 @@
 @using System.Globalization
 
-<div class="veranda-stage" data-active-actor="none" data-stage-scene="@SceneId" @ref="Root">
+<div class="veranda-stage" data-active-actor="none" data-stage-scene="@SceneId" data-place="@Place" data-time="@Time" @ref="Root">
   <svg viewBox="0 0 360 640" width="360" height="640" role="img" aria-label="@StageLabel">
-    <path fill="#544655" d="M0 0h360v640H0z" />
-    <path fill="#806b70" d="M16 0h328v485H16z" />
-    <path fill="#694e58" d="M52 465V210a128 128 0 1 1 256 0v255Z" />
-    <path fill="#9c8c89" d="M60 458V210a120 120 0 1 1 240 0v248Z" />
-    <circle cx="216" cy="154" r="32" fill="#f0cba0" />
-    <path fill="#6b7777" d="M60 286q45-44 95-21 29 13 63-12 35-27 82-10v215H60Z" />
-    <path fill="#616872" d="M60 345q58-61 124-32 52 18 116-12v157H60Z" />
-    <path fill="#54676c" d="M60 393q28-30 82-26 50 5 73-11 47-25 85 11v91H60Z" />
-    <path fill="#aa8c85" d="M0 453h360v12H0z" />
-    <path fill="#5f4d58" d="M0 465h360v175H0z" />
-    <path fill="#413746" d="M0 543h360v97H0z" />
-    <path fill="none" stroke="#816d75" opacity=".48" d="M0 498h360M0 541h360M0 592h360M74 465 27 640m114-175-20 175m100-175 20 175m57-175 46 175" />
-    <path fill="#b09588" d="M0 0h25v458H0zM335 0h25v458h-25z" />
-    <path fill="#65515e" d="M25 0h9v458h-9zM326 0h9v458h-9z" />
-    <ellipse cx="180" cy="588" rx="158" ry="29" fill="#2c2330" opacity=".52" />
+    <defs>
+      <linearGradient id="@SkyId" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="@SkyTop" />
+        <stop offset=".68" stop-color="@SkyMid" />
+        <stop offset="1" stop-color="@SkyBottom" />
+      </linearGradient>
+      <linearGradient id="@GroundId" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="@GroundTop" />
+        <stop offset="1" stop-color="@GroundBottom" />
+      </linearGradient>
+    </defs>
 
+    @* Sky *@
+    <rect width="360" height="640" fill="url(#@SkyId)" />
+
+    @if (Time is "night" or "dusk")
+    {
+      <circle cx="288" cy="96" r="24" fill="#f6e7be" opacity=".9" />
+      <circle cx="52" cy="70" r="1.5" fill="#fff6d6" opacity=".8" />
+      <circle cx="118" cy="48" r="1.3" fill="#fff6d6" opacity=".7" />
+      <circle cx="195" cy="88" r="1.6" fill="#fff6d6" opacity=".75" />
+      <circle cx="242" cy="54" r="1.2" fill="#fff6d6" opacity=".65" />
+    }
+    else
+    {
+      <circle cx="278" cy="112" r="32" fill="#ffd98c" opacity=".85" />
+    }
+
+    @* Distant hills *@
+    <path fill="@HillColor" opacity=".7" d="M0 360q75-52 155-18t125-24 80 28v135H0Z" />
+
+    @* Place-specific original backdrops *@
+    @if (Place == "river")
+    {
+      <path fill="url(#@GroundId)" d="M0 430h360v210H0Z" />
+      <path fill="#3b6e8c" opacity=".86" d="M0 452q95-14 190 6t170-8v98H0Z" />
+      <path fill="none" stroke="#c8e7f5" stroke-width="2" opacity=".45" d="M24 476h68m48 16h92m44-12h54m-245 34h86" />
+      <path fill="#314c3f" d="M12 318q22-45 48 0l-8 116H20Z" />
+      <path fill="#3e5e4b" d="M294 334q24-42 52 0l-6 100h-40Z" />
+    }
+    else if (Place == "forest")
+    {
+      <path fill="url(#@GroundId)" d="M0 445h360v195H0Z" />
+      @foreach (var tx in new[] { 22, 92, 268, 326 })
+      {
+        <rect x="@(tx - 6)" y="305" width="12" height="150" fill="#4f392c" />
+        <path fill="#2d523e" d="M@(tx) 210l-42 98h84Z" />
+        <path fill="#3a654b" d="M@(tx) 252l-36 80h72Z" />
+      }
+    }
+    else if (Place is "hut" or "village")
+    {
+      <path fill="url(#@GroundId)" d="M0 450h360v190H0Z" />
+      <rect x="26" y="346" width="112" height="110" fill="#a88b6d" />
+      <path fill="#6d4833" d="M12 350L82 288l70 62Z" />
+      <rect x="64" y="392" width="32" height="64" fill="#442d22" />
+      @if (Place == "village")
+      {
+        <rect x="228" y="362" width="96" height="94" fill="#9c8068" />
+        <path fill="#634232" d="M216 364l60-48 60 48Z" />
+        <rect x="262" y="404" width="24" height="52" fill="#3e2a21" />
+      }
+    }
+    else if (Place == "hut-inside")
+    {
+      <rect width="360" height="465" fill="#3a2923" />
+      <rect x="24" y="24" width="312" height="432" fill="#4b352c" />
+      <rect x="132" y="160" width="96" height="122" fill="#231c29" stroke="#705140" stroke-width="5" />
+      <circle cx="196" cy="198" r="14" fill="#e8d6a6" opacity=".7" />
+      <path fill="#2e211b" d="M0 456h360v184H0Z" />
+      <ellipse cx="180" cy="434" rx="48" ry="18" fill="#ffb86c" opacity=".18" />
+    }
+    else if (Place == "temple")
+    {
+      <path fill="url(#@GroundId)" d="M0 452h360v188H0Z" />
+      <path fill="#b78c68" d="M116 452V320h128v132Z" />
+      <path fill="#9d714e" d="M128 320l52-112 52 112Z" />
+      <path fill="#f3c66c" d="M180 184l5 22h-10Z" />
+      <rect x="158" y="370" width="44" height="82" rx="22" fill="#3e2a24" />
+    }
+    else if (Place == "road")
+    {
+      <path fill="url(#@GroundId)" d="M0 438h360v202H0Z" />
+      <path fill="#9e8468" d="M148 438h64l98 202H50Z" />
+    }
+    else
+    {
+      @* Classic Bideocart veranda *@
+      <path fill="#544655" d="M0 0h360v640H0z" />
+      <path fill="#806b70" d="M16 0h328v485H16z" />
+      <path fill="#694e58" d="M52 465V210a128 128 0 1 1 256 0v255Z" />
+      <path fill="#9c8c89" d="M60 458V210a120 120 0 1 1 240 0v248Z" />
+      <circle cx="216" cy="154" r="32" fill="#f0cba0" />
+      <path fill="#6b7777" d="M60 286q45-44 95-21 29 13 63-12 35-27 82-10v215H60Z" />
+      <path fill="#616872" d="M60 345q58-61 124-32 52 18 116-12v157H60Z" />
+      <path fill="#aa8c85" d="M0 453h360v12H0z" />
+      <path fill="#5f4d58" d="M0 465h360v175H0z" />
+      <path fill="#b09588" d="M0 0h25v458H0zM335 0h25v458h-25z" />
+    }
+
+    @* Optional glitter/sparkle fx *@
+    @if (Visual?.Fx?.Contains("glitter", StringComparer.OrdinalIgnoreCase) == true)
+    {
+      <g fill="#ffe99b" opacity=".85">
+        <circle cx="88" cy="240" r="3" /><circle cx="145" cy="212" r="2.2" />
+        <circle cx="240" cy="264" r="3" /><circle cx="294" cy="216" r="2" />
+      </g>
+    }
+
+    <ellipse cx="180" cy="588" rx="158" ry="29" fill="#2c2330" opacity=".45" />
+
+    @* Actors + Held props *@
     @for (var i = 0; i < VisibleActors.Count; i++)
     {
         var actor = VisibleActors[i];
@@ -27,7 +123,46 @@
         var y = 578 - 254 * scale;
         if (VisibleActors.Count > 2 && i % 2 == 0) { y -= 25; }
         <CharacterArtwork @key="actor.Id" Profile="@actor.Profile" ActorId="@actor.Id" X="@x" Y="@y" Scale="@scale" />
+        @if (!string.IsNullOrEmpty(actor.Hold))
+        {
+          var px = center + 44 * scale;
+          var py = y + 178 * scale;
+          @if (actor.Hold is "axe" or "gold-axe")
+          {
+            var blade = actor.Hold == "gold-axe" ? "#f4c84b" : "#b8c2cc";
+            <g transform="translate(@Num(px) @Num(py)) scale(@Num(scale))">
+              <rect x="-3" y="-44" width="6" height="72" rx="2" fill="#7c5234" />
+              <path d="M2 -42h24l-4 22H2Z" fill="@blade" stroke="#3c342e" stroke-width="1.4" />
+            </g>
+          }
+          else if (actor.Hold == "moneybag")
+          {
+            <g transform="translate(@Num(px) @Num(py)) scale(@Num(scale))">
+              <ellipse cx="0" cy="8" rx="15" ry="18" fill="#c79e54" stroke="#664821" stroke-width="1.5" />
+              <path d="M-7 -9h14l-3-7h-8Z" fill="#a87e3c" />
+            </g>
+          }
+        }
     }
+
+    @* Speech bubble overlay *@
+    @if (!string.IsNullOrWhiteSpace(Visual?.Bubble))
+    {
+      <g>
+        <rect x="44" y="138" width="272" height="44" rx="14" fill="#fffaf0" stroke="#3c3140" stroke-width="2" />
+        <text x="180" y="165" fill="#221b26" font-size="14" font-weight="700" font-family="sans-serif" text-anchor="middle">@TrimText(Visual.Bubble, 34)</text>
+      </g>
+    }
+
+    @* Heading or Quote card *@
+    @if (!string.IsNullOrWhiteSpace(BannerText))
+    {
+      <g>
+        <rect x="24" y="34" width="312" height="52" rx="12" fill="#171622" opacity=".88" stroke="#eab354" stroke-width="1.4" />
+        <text x="180" y="66" fill="#fff4dc" font-size="16" font-weight="750" font-family="sans-serif" text-anchor="middle">@TrimText(BannerText.Replace("*", ""), 34)</text>
+      </g>
+    }
+
     <path fill="#2b2430" opacity=".95" d="M0 599h360v41H0z" />
     @for (var i = 0; i < VisibleActors.Count; i++)
     {
@@ -42,10 +177,39 @@
 @code {
     [Parameter] public List<SceneActor> Actors { get; set; } = [];
     [Parameter] public string? SceneId { get; set; }
+    [Parameter] public SceneVisualState? Visual { get; set; }
     public ElementReference Root { get; private set; }
     private IReadOnlyList<SceneActor> VisibleActors = [];
     protected override void OnParametersSet() => VisibleActors = Actors.Take(4).ToArray();
-    private string StageLabel => VisibleActors.Count==0 ? "Vertical illustrated veranda, no on-screen speakers" :
-        "Vertical illustrated veranda with " + string.Join(", ", VisibleActors.Select(a=>a.Name));
+
+    private string Place => string.IsNullOrWhiteSpace(Visual?.Place) ? "veranda" : Visual.Place;
+    private string Time => string.IsNullOrWhiteSpace(Visual?.Time) ? "day" : Visual.Time;
+    private string? BannerText => !string.IsNullOrWhiteSpace(Visual?.Heading) ? Visual.Heading : Visual?.Quote;
+    private readonly string uid = Guid.NewGuid().ToString("N")[..6];
+    private string SkyId => $"bcSky_{uid}";
+    private string GroundId => $"bcGround_{uid}";
+
+    private (string Top, string Mid, string Bottom, string Hill, string GTop, string GBot) Palette => Time switch
+    {
+        "night" => ("#10152b", "#202b4b", "#39466a", "#1b243b", "#242c33", "#12171d"),
+        "dusk" => ("#2b2240", "#7d4a58", "#d98d64", "#45334a", "#4e463a", "#262220"),
+        "dawn" => ("#334366", "#9a7478", "#f3be89", "#4f5266", "#58684b", "#2b3628"),
+        _ => ("#4f7aa6", "#8bb3cc", "#d8e7eb", "#5f7d7a", "#5f7f4f", "#2e4629"),
+    };
+
+    private string SkyTop => Palette.Top;
+    private string SkyMid => Palette.Mid;
+    private string SkyBottom => Palette.Bottom;
+    private string HillColor => Palette.Hill;
+    private string GroundTop => Palette.GTop;
+    private string GroundBottom => Palette.GBot;
+
+    private string StageLabel => VisibleActors.Count == 0
+        ? $"Vertical illustrated {Place}, no on-screen speakers"
+        : $"Vertical illustrated {Place} with " + string.Join(", ", VisibleActors.Select(a => a.Name));
+
+    private static string TrimText(string value, int max) =>
+        value.Length <= max ? value : string.Concat(value.AsSpan(0, max - 1), "…");
+
     private static string Num(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
 }
