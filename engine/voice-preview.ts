@@ -2,7 +2,7 @@ import { listStoredProjects, openStoredProject, saveStoredProject } from './proj
 import type { ProjectMeta } from './project-store.js';
 export { listStoredProjects };
 import { convertAndDownload, recordVeranda } from './veranda-export.js';
-import { actorFor, drawMouths, mouthAmount } from './veranda-actors.js';
+import { actorFor, drawMouths, mouthAmount, stageMouths } from './veranda-actors.js';
 import { planTimeline } from './dialogue-timeline.js';
 import type { TimelineInput, TimelinePlan } from './dialogue-timeline.js';
 
@@ -32,6 +32,8 @@ export function stopTimeline(): void {
 const maxBytes = 100_000_000;
 let totalBytes = 0;
 let playing: { line: number; url: string; player: HTMLAudioElement } | undefined;
+let audition: { url: string; player: HTMLAudioElement } | undefined;
+let auditionRequest: AbortController | undefined;
 
 async function checked(response: Response): Promise<Response> {
     if (response.ok) return response;
@@ -44,6 +46,15 @@ export async function testVoiceConnection(provider: string = 'elevenlabs'): Prom
     if (result?.connected !== true) throw new Error('Start the Bideocart local server to use voice providers.');
     return true;
 }
+export interface CatalogueVoice { voiceId: string; name: string; gender?: string }
+
+export async function getElevenLabsVoices(): Promise<CatalogueVoice[]> {
+    const response = await checked(await fetch('/api/voice/catalog', {cache:'no-store'}));
+    const result = await response.json().catch(() => null);
+    if (!Array.isArray(result?.voices)) throw new Error('Could not load the ElevenLabs voice catalogue.');
+    return result.voices;
+}
+
 export type VoiceSettings = { providers: Record<string, boolean>; saved: Record<string, boolean> };
 
 async function readVoiceSettings(response: Response): Promise<VoiceSettings> {
@@ -68,6 +79,17 @@ function stop(): void {
     URL.revokeObjectURL(playing.url);
     playing = undefined;
 }
+export function stopAudition(): void {
+    auditionRequest?.abort();
+    auditionRequest = undefined;
+    if (!audition) return;
+    const { player, url } = audition;
+    audition = undefined;
+    player.pause();
+    player.removeAttribute('src');
+    player.load();
+    URL.revokeObjectURL(url);
+}
 export function discardLines(lines: number[]): void {
     stopTimeline();
     for (const line of lines) {
@@ -76,19 +98,54 @@ export function discardLines(lines: number[]): void {
         clips.delete(line);
     }
 }
-export function clearVoicePreviews(): void { stopTimeline(); stop(); clips.clear(); totalBytes = 0; }
+export function clearVoicePreviews(): void { stopAudition(); stopTimeline(); stop(); clips.clear(); totalBytes = 0; }
 export async function disposeVoicePreviews(): Promise<void> {
     clearVoicePreviews();
     if (context && context.state !== 'closed') await context.close();
     context = undefined;
 }
 
-export async function generateLine(line: number, voiceId: string, text: string, provider: string = 'elevenlabs'): Promise<void> {
+async function synthesizeLine(voiceId: string, text: string, provider: string, signal?: AbortSignal): Promise<Blob> {
     const response = await checked(await fetch('/api/voice/line', {
-        method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(provider === 'elevenlabs' ? {voiceId,text} : {voiceId,text,provider}),
+        method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(provider === 'elevenlabs' ? {voiceId,text} : {voiceId,text,provider}), signal,
     }));
     const blob = await response.blob();
     if (!blob.type.startsWith('audio/') || !blob.size) throw new Error('No audio was returned. Use the Bideocart local server.');
+    return blob;
+}
+
+export async function auditionLine(element: HTMLAudioElement, voiceId: string, text: string, provider: string = 'elevenlabs'): Promise<void> {
+    if (!element) throw new Error('The audition player is unavailable.');
+    stopAudition();
+    stopTimeline();
+    stop();
+    const controller = new AbortController();
+    auditionRequest = controller;
+    try {
+        const blob = await synthesizeLine(voiceId,text,provider,controller.signal);
+        if (auditionRequest !== controller) return;
+        const url = URL.createObjectURL(blob);
+        const run = {player:element,url};
+        audition = run;
+        element.src = url;
+        try { await element.play(); }
+        catch (error) {
+            if (error instanceof DOMException && error.name === 'NotAllowedError') return;
+            if (controller.signal.aborted) return;
+            if (auditionRequest === controller) auditionRequest = undefined;
+            if (audition === run) stopAudition();
+            throw new Error('This audition could not be played.');
+        }
+    } catch (error) {
+        if (!controller.signal.aborted) throw error;
+    } finally {
+        if (auditionRequest === controller) auditionRequest = undefined;
+    }
+}
+
+export async function generateLine(line: number, voiceId: string, text: string, provider: string = 'elevenlabs'): Promise<void> {
+    stopAudition();
+    const blob = await synthesizeLine(voiceId,text,provider);
     const newSize = totalBytes - (clips.get(line)?.blob.size ?? 0) + blob.size;
     if (newSize > maxBytes) throw new Error('This dialogue draft has reached the limit for in-memory voice clips.');
     const duration = (await getContext().decodeAudioData(await blob.arrayBuffer())).duration;
@@ -102,6 +159,7 @@ export async function generateLine(line: number, voiceId: string, text: string, 
 export async function playLine(element: HTMLAudioElement, line: number): Promise<void> {
     const blob = clips.get(line)?.blob;
     if (!blob) throw new Error('Generate this line first.');
+    stopAudition();
     stopTimeline();
     stop();
     const url = URL.createObjectURL(blob);
@@ -124,6 +182,7 @@ export function getSceneTimeline(lines: LineInput[]): TimelinePlan {
 export async function playTimeline(progress: HTMLProgressElement, lines: LineInput[], stage: HTMLElement | null = null): Promise<void> {
     const plan = getSceneTimeline(lines);
     if (plan.duration === null || !plan.cues.length) throw new Error('Generate every line in this scene before playing its timeline.');
+    stopAudition();
     stopTimeline();
     stop();
     const job = epoch;
@@ -160,7 +219,7 @@ export async function playTimeline(progress: HTMLProgressElement, lines: LineInp
         if (stage) {
             const index = plan.cues.findIndex(c => c.start !== null && c.end !== null && elapsed >= c.start && elapsed < c.end);
             const cue = index < 0 ? null : plan.cues[index];
-            const actor = cue ? actorFor(cue.speaker,cue.lane) : null;
+            const actor = cue ? actorFor(cue.speaker,cue.lane,cue.actorId) : null;
             drawMouths(stage,actor,actor && cue?.start !== null && cue?.start !== undefined
                 ? mouthAmount(buffers[index], elapsed - cue.start) : 0);
         }
@@ -185,6 +244,7 @@ export async function exportVerandaScene(stage:HTMLElement, lines:LineInput[]):P
     const plan=getSceneTimeline(lines);
     if (plan.duration === null || plan.duration>60)
         throw new Error('Generate all lines and keep the test scene under one minute.');
+    stopAudition();
     stopTimeline();
     stop();
     const ctx=getContext();
@@ -222,12 +282,24 @@ async function jobCall(path:string,body?:Blob|string):Promise<QueueResult> {
     }));
     return response.json();
 }
-export async function exportFilm(stage:HTMLElement, scenes:QueueScene[], progress:HTMLProgressElement, status:HTMLOutputElement):Promise<string>{
-    if(!stage || !scenes.length) throw new Error('No reviewed illustrated scenes to render.');
-    if(scenes.some(s=>!s.lines.some(l=>actorFor(l.speaker,l.lane)) || s.lines.some(l=>l.lane==='character'&&!actorFor(l.speaker,l.lane))))
-        throw new Error('The veranda renderer only supports Sudha, Chander and off-screen narration.');
+export async function exportFilm(stage:HTMLElement | null, scenes:QueueScene[], progress:HTMLProgressElement, status:HTMLOutputElement, stages?:HTMLElement | null):Promise<string>{
+    if((!stage && !stages) || !scenes.length) throw new Error('No reviewed illustrated scenes to render.');
+    const stageMap = new Map(Array.from(stages?.querySelectorAll<HTMLElement>('.veranda-stage[data-stage-scene]') ?? [])
+        .map(element=>[element.dataset.stageScene,element]));
+    const sceneStages = scenes.map(scene=>{
+        const found = stages ? stageMap.get(scene.id) : stage;
+        if(!found) throw new Error('A reviewed scene has no preview to render.');
+        const mouths=stageMouths(found);
+        if(!found.querySelector('svg') || scene.lines.some(line=>{
+            if(line.lane !== 'character') return false;
+            const actor=actorFor(line.speaker,line.lane,line.actorId);
+            return !actor || !mouths.has(actor);
+        })) throw new Error('A reviewed scene is missing its illustrated cast.');
+        return found;
+    });
     const plans=scenes.map(s=>getSceneTimeline(s.lines));
     if(plans.some(p=>p.duration===null || p.duration>60)) throw new Error('All scenes need complete audio and must be at most one minute each.');
+    stopAudition();
     stopTimeline();stop();
     const ctx=getContext();
     await ctx.resume();
@@ -244,7 +316,7 @@ export async function exportFilm(stage:HTMLElement, scenes:QueueScene[], progres
                 if(!line) throw new Error('A scene audio take is missing.');
                 buffers.push(await ctx.decodeAudioData(await line.blob.arrayBuffer()));
             }
-            const webm=await recordVeranda(ctx,stage,plans[i],buffers);
+            const webm=await recordVeranda(ctx,sceneStages[i],plans[i],buffers);
             await jobCall(path+'/scene/'+i,webm);
             progress.value=i+1;
         }

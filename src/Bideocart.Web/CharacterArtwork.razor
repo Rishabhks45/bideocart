@@ -1,0 +1,59 @@
+@using System.Globalization
+
+<g transform="@Translate">
+  <g fill="@Hair">
+    @switch (Profile?.HairStyle)
+    {
+        case "long":
+            <path d="M55 111q-19 53-11 81 23 11 40-10h37q13 16 32 8 8-28-9-82Z" />
+            break;
+        case "bun":
+            <circle cx="112" cy="60" r="26" />
+            break;
+        case "braid":
+            <path d="M131 122q26 23 18 44-4 10-18 17 10 14-1 27-11 12-19 7l3-37 13-23Z" />
+            <path fill="none" stroke="#ffffff" opacity=".15" d="m132 173 13 2m-29 11 15 5m-17 7 16 4" />
+            break;
+    }
+  </g>
+  <path fill="@Outfit" d="M28 254v-15q0-36 29-49l32-11h22l33 11q28 13 28 49v15Z" />
+  <path fill="#171622" opacity=".22" d="M44 254v-17q0-17 8-25l12-10 36 20 40-20 12 10q7 7 7 25v17Z" />
+  <path fill="@Skin" d="M84 157h32v24l14 9q-15 12-30 12t-30-12l14-9Z" />
+  <path fill="#302926" opacity=".18" d="M85 162h30v12q-12 11-30 0Z" />
+  <path fill="@Skin" d="M59 109q-11-6-8 12 2 14 13 13v-9m77-16q11-6 8 12-2 14-13 13v-9" />
+  <path fill="@Skin" d="M61 99q5-33 39-33t39 33l-3 36q-8 21-23 30-13 8-26 0-16-9-23-30Z" />
+  <path fill="#ffffff" opacity=".13" d="M73 103q10-15 26-17 15 0 23 7-19-1-38 16Z" />
+  @if (Profile?.HairStyle is not "bald")
+  {
+      <path fill="@Hair" d="@(Profile?.HairStyle is "long" or "bun" or "braid"
+          ? "M54 119q-9-36 18-51 29-17 60 0 22 12 16 51l-9-6-7-28q-22 14-54 10l-15 19-3 14Z"
+          : "M55 113q-4-39 23-49 31-12 57 7 17 12 11 38l-8 11-6-21-19-11q-21 13-47 14l-5 19Z")" />
+  }
+  <path stroke="#332a2a" stroke-width="2.6" fill="none" stroke-linecap="round" d="M74 113q7-5 14-2m24 0q7-3 14 2" />
+  <ellipse fill="#282329" cx="83" cy="119" rx="2.6" ry="2.3" />
+  <ellipse fill="#282329" cx="117" cy="119" rx="2.6" ry="2.3" />
+  <path fill="none" stroke="#493331" opacity=".7" stroke-width="1.7" stroke-linecap="round" d="m100 122-4 10 5 2" />
+  @if (Profile?.Beard is true)
+  {
+      <path fill="@Hair" opacity=".88" d="M66 132q13 14 23 11 11-7 22 0 10 3 23-11-6 31-34 38-26-7-34-38Z" />
+  }
+  <g data-mouth="@ActorId" data-x="@Num(X + 100 * Scale)" data-y="@Num(Y + 149 * Scale)" data-rx="@Num(7.2 * Scale)" data-scale="@Num(Scale)" data-fill="#46262e">
+    <path d="M92 149q8 4 16 0" stroke="#823f47" stroke-width="2" stroke-linecap="round" fill="none" data-closed="" />
+    <ellipse cx="100" cy="149" rx="7.2" ry="2.7" fill="#46262e" data-open="" opacity="0" />
+  </g>
+</g>
+
+@code {
+    [Parameter, EditorRequired] public CastProfile? Profile { get; set; }
+    [Parameter] public string ActorId { get; set; } = "portrait";
+    [Parameter] public double X { get; set; }
+    [Parameter] public double Y { get; set; }
+    [Parameter] public double Scale { get; set; } = 1;
+    private string Translate => $"translate({Num(X)} {Num(Y)}) scale({Num(Scale)})";
+    private string Skin => Color(Profile?.Skin, "#bf8968");
+    private string Hair => Color(Profile?.Hair, "#25242d");
+    private string Outfit => Color(Profile?.Outfit, "#565d91");
+    private static string Num(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+    private static string Color(string? value, string fallback) =>
+        value is { Length:7 } && value[0]=='#' && value.Skip(1).All(Uri.IsHexDigit) ? value : fallback;
+}

@@ -1,4 +1,4 @@
-import { actorFor, mouthAmount } from './veranda-actors.js';
+import { actorFor, mouthAmount, stageMouths } from './veranda-actors.js';
 import type { TimelinePlan } from './dialogue-timeline.js';
 
 const width = 720;
@@ -25,6 +25,14 @@ function loadFrame(stage: HTMLElement): Promise<HTMLImageElement> {
 export async function recordVeranda(ctx:AudioContext, stage:HTMLElement, plan:TimelinePlan, buffers:AudioBuffer[]):Promise<Blob> {
     if (!plan.duration || plan.duration > 60 || buffers.length !== plan.cues.length)
         throw new Error('Test MP4 export requires a complete scene no longer than 60 seconds.');
+    const mouths = stageMouths(stage);
+    const cast = plan.cues.map(cue => {
+        if (cue.lane !== 'character') return undefined;
+        const id = actorFor(cue.speaker,cue.lane,cue.actorId);
+        const mouth = id ? mouths.get(id) : undefined;
+        if (!mouth) throw new Error('The scene preview does not include every speaking character.');
+        return mouth;
+    });
     if (!('MediaRecorder' in window)) throw new Error('Use a recent Chromium browser for video capture.');
     const mime = ['video/webm;codecs=vp8,opus','video/webm;codecs=vp9,opus','video/webm']
         .find(type=>MediaRecorder.isTypeSupported(type));
@@ -71,14 +79,13 @@ export async function recordVeranda(ctx:AudioContext, stage:HTMLElement, plan:Ti
             painter.drawImage(art,0,0,width,height);
             const i=plan.cues.findIndex(c=>c.start!==null && c.end!==null && time>=c.start && time<c.end);
             if(i>=0) {
-                const cue=plan.cues[i];
-                const actor=actorFor(cue.speaker,cue.lane);
-                const level=actor ? mouthAmount(buffers[i],time-cue.start!) : 0;
-                if(actor && level>.05) {
-                    const [x,y,rx,fill] = actor==='sudha' ? [137,328,4.9,'#623238'] as const : [227,327,5.2,'#5a3038'] as const;
+                const mouth=cast[i];
+                const level=mouth ? mouthAmount(buffers[i],time-plan.cues[i].start!) : 0;
+                if(mouth && level>.05) {
+                    const {x,y,rx,fill,scale} = mouth;
                     painter.beginPath();
                     painter.fillStyle=fill;
-                    painter.ellipse(x*2,y*2,rx*2,(1.2+4.4*level)*2,0,0,Math.PI*2);
+                    painter.ellipse(x*2,y*2,rx*2,(1.2+4.4*level)*2*scale,0,0,Math.PI*2);
                     painter.fill();
                 }
             }

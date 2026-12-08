@@ -1,0 +1,51 @@
+@using System.Globalization
+
+<div class="veranda-stage" data-active-actor="none" data-stage-scene="@SceneId" @ref="Root">
+  <svg viewBox="0 0 360 640" width="360" height="640" role="img" aria-label="@StageLabel">
+    <path fill="#544655" d="M0 0h360v640H0z" />
+    <path fill="#806b70" d="M16 0h328v485H16z" />
+    <path fill="#694e58" d="M52 465V210a128 128 0 1 1 256 0v255Z" />
+    <path fill="#9c8c89" d="M60 458V210a120 120 0 1 1 240 0v248Z" />
+    <circle cx="216" cy="154" r="32" fill="#f0cba0" />
+    <path fill="#6b7777" d="M60 286q45-44 95-21 29 13 63-12 35-27 82-10v215H60Z" />
+    <path fill="#616872" d="M60 345q58-61 124-32 52 18 116-12v157H60Z" />
+    <path fill="#54676c" d="M60 393q28-30 82-26 50 5 73-11 47-25 85 11v91H60Z" />
+    <path fill="#aa8c85" d="M0 453h360v12H0z" />
+    <path fill="#5f4d58" d="M0 465h360v175H0z" />
+    <path fill="#413746" d="M0 543h360v97H0z" />
+    <path fill="none" stroke="#816d75" opacity=".48" d="M0 498h360M0 541h360M0 592h360M74 465 27 640m114-175-20 175m100-175 20 175m57-175 46 175" />
+    <path fill="#b09588" d="M0 0h25v458H0zM335 0h25v458h-25z" />
+    <path fill="#65515e" d="M25 0h9v458h-9zM326 0h9v458h-9z" />
+    <ellipse cx="180" cy="588" rx="158" ry="29" fill="#2c2330" opacity=".52" />
+
+    @for (var i = 0; i < VisibleActors.Count; i++)
+    {
+        var actor = VisibleActors[i];
+        var center = (i + .5) * 360d / VisibleActors.Count;
+        var scale = VisibleActors.Count switch { 1 => 1.53, 2 => 1.18, 3 => .81, _ => .61 };
+        var x = center - 100 * scale;
+        var y = 578 - 254 * scale;
+        if (VisibleActors.Count > 2 && i % 2 == 0) { y -= 25; }
+        <CharacterArtwork @key="actor.Id" Profile="@actor.Profile" ActorId="@actor.Id" X="@x" Y="@y" Scale="@scale" />
+    }
+    <path fill="#2b2430" opacity=".95" d="M0 599h360v41H0z" />
+    @for (var i = 0; i < VisibleActors.Count; i++)
+    {
+        var center = (i + .5) * 360d / VisibleActors.Count;
+        var name = VisibleActors[i].Name;
+        var label = name.Length <= 12 ? name : string.Concat(name.AsSpan(0, 11), "…");
+        <g><text x="@Num(center)" y="623" fill="#e8d1bd" font-size="@(VisibleActors.Count > 3 ? "10" : "12")" font-family="sans-serif" text-anchor="middle">@label</text></g>
+    }
+  </svg>
+</div>
+
+@code {
+    [Parameter] public List<SceneActor> Actors { get; set; } = [];
+    [Parameter] public string? SceneId { get; set; }
+    public ElementReference Root { get; private set; }
+    private IReadOnlyList<SceneActor> VisibleActors = [];
+    protected override void OnParametersSet() => VisibleActors = Actors.Take(4).ToArray();
+    private string StageLabel => VisibleActors.Count==0 ? "Vertical illustrated veranda, no on-screen speakers" :
+        "Vertical illustrated veranda with " + string.Join(", ", VisibleActors.Select(a=>a.Name));
+    private static string Num(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+}

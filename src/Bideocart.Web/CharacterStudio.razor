@@ -1,0 +1,180 @@
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<section class="bc-subview" aria-label="Character Studio">
+    <header class="bc-page-head">
+        <p class="bc-kicker">CAST DESIGN</p>
+        <h1>Character Studio</h1>
+        <p>Create an illustrated character, save it, and reuse the same design in other stories.</p>
+    </header>
+
+    @if (Error is not null)
+    {
+        <p class="bc-form-error" role="alert">@Error</p>
+    }
+    @if (Notice is not null)
+    {
+        <p class="bc-toast" role="status">@Notice</p>
+    }
+
+    <div class="bc-intake-grid">
+        <section class="bc-form-card" aria-label="Create a character">
+            <h2>New character</h2>
+            <label for="character-name">Character name</label>
+            <input id="character-name" maxlength="48" value="@DraftName" @oninput="ChangeName" disabled="@Busy" />
+
+            <label for="character-prompt">Look prompt</label>
+            <textarea id="character-prompt" maxlength="800" rows="5" value="@DraftPrompt" @oninput="ChangePrompt" disabled="@Busy"
+                placeholder="Warm brown skin, black hair in a braid, and a forest green outfit."></textarea>
+            <p>Try colors or hex codes for skin, hair and outfit. Describe short hair, long hair, a bun, a braid, a bald head or a beard. This creates a local vector illustration, not a photorealistic image.</p>
+
+            <div class="bc-actions">
+                <button type="button" class="bc-primary" @onclick="Generate" disabled="@(!CanGenerate)">Generate character</button>
+                <button type="button" @onclick="Save" disabled="@(Busy || Generated is null)">Save character</button>
+            </div>
+        </section>
+
+        <section class="bc-form-card" aria-label="Character library">
+            <h2>Character library</h2>
+            <label for="saved-character">Built-in and saved characters</label>
+            <select id="saved-character" value="@SelectedId" @onchange="SelectCharacter" disabled="@(!Ready || Busy)">
+                <option value="">Choose a character</option>
+                @foreach (var item in Characters)
+                {
+                    <option value="@item.Id">@item.Name @(item.BuiltIn ? "· Built-in" : "")</option>
+                }
+            </select>
+
+            @if (Preview is CastProfile preview)
+            {
+                <svg viewBox="0 0 200 260" width="200" height="260" role="img" aria-label="@("Illustrated character portrait: " + preview.Name)"
+                     class="mx-auto max-w-full">
+                    <rect width="200" height="260" rx="10" fill="#262738" />
+                    <circle cx="100" cy="111" r="76" fill="#2f3148" />
+                    <circle cx="100" cy="111" r="63" fill="#3b3a53" />
+                    <CharacterArtwork Profile="@preview" />
+                </svg>
+                <h2>@preview.Name</h2>
+                <p>@preview.Prompt</p>
+            }
+            else
+            {
+                <p>Generate a design or select a character from your library to preview it.</p>
+            }
+            <p>Custom designs are stored in this browser profile.</p>
+        </section>
+    </div>
+</section>
+
+@code {
+    [Parameter] public EventCallback OnLibraryChanged { get; set; }
+    [Parameter] public string? SuggestedName { get; set; }
+    [Parameter] public string? SuggestedPrompt { get; set; }
+
+    private IJSObjectReference? Library;
+    private List<CastProfile> Characters = [];
+    private CastProfile? Generated;
+    private string DraftName = "";
+    private string DraftPrompt = "";
+    private string SelectedId = "";
+    private string? Notice;
+    private string? Error;
+    private bool Ready;
+    private bool Busy;
+
+    private CastProfile? Preview => Generated ?? Characters.Find(p => p.Id == SelectedId);
+    private bool CanGenerate => Ready && !Busy && !string.IsNullOrWhiteSpace(DraftName) && !string.IsNullOrWhiteSpace(DraftPrompt);
+
+    protected override void OnInitialized()
+    {
+        DraftName = SuggestedName ?? "";
+        DraftPrompt = SuggestedPrompt ?? "";
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            Library = await JS.InvokeAsync<IJSObjectReference>("import", "./js/character-library.js");
+            await LoadCharacters();
+            Ready = true;
+        }
+        catch (JSException ex) { Error = Message(ex); }
+        StateHasChanged();
+    }
+
+    private async Task LoadCharacters()
+    {
+        if (Library is not null) Characters = await Library.InvokeAsync<List<CastProfile>>("listCharacters");
+    }
+
+    private void ChangeName(ChangeEventArgs e)
+    {
+        DraftName = e.Value?.ToString() ?? "";
+        ClearUnsavedPreview();
+    }
+
+    private void ChangePrompt(ChangeEventArgs e)
+    {
+        DraftPrompt = e.Value?.ToString() ?? "";
+        ClearUnsavedPreview();
+    }
+
+    private void ClearUnsavedPreview()
+    {
+        Generated = null;
+        Notice = null;
+        Error = null;
+    }
+
+    private void SelectCharacter(ChangeEventArgs e)
+    {
+        SelectedId = e.Value?.ToString() ?? "";
+        ClearUnsavedPreview();
+    }
+
+    private async Task Generate()
+    {
+        if (Library is null || !CanGenerate) return;
+        Busy = true;
+        Error = null;
+        Notice = null;
+        try
+        {
+            Generated = await Library.InvokeAsync<CastProfile>("generateCharacter", DraftName, DraftPrompt);
+            SelectedId = "";
+            Notice = "Preview ready. Save the character to reuse it in stories.";
+        }
+        catch (JSException ex) { Error = Message(ex); }
+        finally { Busy = false; }
+    }
+
+    private async Task Save()
+    {
+        if (Library is null || Busy || Generated is not CastProfile profile) return;
+        Busy = true;
+        Error = null;
+        Notice = null;
+        try
+        {
+            var saved = await Library.InvokeAsync<CastProfile>("saveCharacter", profile);
+            await LoadCharacters();
+            Generated = null;
+            SelectedId = saved.Id;
+            Notice = $"Saved {saved.Name} to your character library.";
+            await OnLibraryChanged.InvokeAsync();
+        }
+        catch (JSException ex) { Error = Message(ex); }
+        finally { Busy = false; }
+    }
+
+    private static string Message(JSException ex) => ex.Message.Split('\n')[0];
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Library is null) return;
+        try { await Library.DisposeAsync(); }
+        catch (JSDisconnectedException) { }
+    }
+}

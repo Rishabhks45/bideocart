@@ -10,6 +10,7 @@
     <nav class="bc-top-nav" aria-label="Studio tools">
       <button type="button" aria-pressed="@(studioView == "projects")" @onclick='() => SelectStudio("projects")'>Projects</button>
       <button type="button" aria-pressed="@(studioView == "story")" @onclick='() => SelectStudio("story")'>Add story</button>
+      <button type="button" aria-pressed="@(studioView == "characters")" @onclick='() => OpenCharacterStudio()'>Character Studio</button>
       <button type="button" aria-pressed="@(studioView == "voices")" @onclick='() => SelectStudio("voices")'>Cast &amp; Voices</button>
       <button type="button" aria-pressed="@(studioView == "editor")" @onclick='() => SelectStudio("editor")'>Studio</button>
       <button type="button" class="bc-primary" aria-pressed="@(studioView == "export")" @onclick='() => SelectStudio("export")'>Export</button>
@@ -38,7 +39,7 @@
         <div class="bc-panel-head bc-editor-head"><div><h1>@(ActiveStudioScene?.Title ?? "Start a scene")</h1><p>Dialogue editor</p></div>
           @if (timelineSceneId is not null && reviewedScenes.Contains(timelineSceneId))
           { <button type="button" disabled="@voiceBusy" @onclick="UnreviewScene">Reopen review</button> }
-          else { <button type="button" disabled="@(voiceBusy || !HasVerandaCast || sceneTimeline?.Duration is null or > 60)" @onclick="ReviewScene">Mark scene reviewed</button> }
+          else { <button type="button" disabled="@(voiceBusy || !HasSceneArtwork || sceneTimeline?.Duration is null or > 60)" @onclick="ReviewScene">Mark scene reviewed</button> }
         </div>
         @if (ActiveStudioScene is ScriptScene active && scriptDraft is not null)
         {
@@ -88,8 +89,12 @@
       <section class="bc-preview" aria-label="Scene preview">
         <div class="bc-panel-head"><h2>Scene Preview</h2><span class="bc-chip">9:16</span></div>
         <div class="bc-preview-frame">
-          @if (HasVerandaCast) { <VerandaStage @ref="verandaStage" /> }
-          else { <div class="bc-preview-empty"><span>9:16</span><p>@(scriptDraft is null ? "Load a scene to preview." : "No illustration for this cast.")</p></div> }
+          @if (ActiveStudioScene is ScriptScene previewScene && HasSceneArtwork)
+          {
+            @if (UsesOriginalArt(previewScene)) { <VerandaStage @ref="verandaStage" /> }
+            else { <CastStage @ref="castStage" Actors="@ActorsFor(previewScene)" /> }
+          }
+          else { <div class="bc-preview-empty"><span>9:16</span><p>@(scriptDraft is null ? "Load a scene to preview." : "Assign each character an illustration in Cast & Voices (up to four per scene).")</p></div> }
         </div>
         <div class="bc-transport">
           <button type="button" aria-label="Play timeline" title="Play timeline" disabled="@(voiceBusy || sceneTimeline?.Duration is null)" @onclick="PlaySceneTimeline"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4 2.5L13 8l-9 5.5z"/></svg></button>
@@ -107,7 +112,7 @@
         <button type="button" class="bc-quiet" @onclick="() => showTimingDetails = !showTimingDetails">@(showTimingDetails ? "Hide timing" : "Timing details")</button>
       </div>
       <div class="bc-ruler" aria-hidden="true"><span>00:00</span><span>@(sceneTimeline?.Duration is double d ? Seconds(d / 2) : "—")</span><span>@Seconds(sceneTimeline?.Duration)</span></div>
-      <div class="bc-track"><span>Visuals</span><div class="bc-track-bar"><span class="bc-visual-block">@(HasVerandaCast ? "Veranda illustration" : "No visual assigned")</span></div></div>
+      <div class="bc-track"><span>Visuals</span><div class="bc-track-bar"><span class="bc-visual-block">@(HasSceneArtwork ? "Scene illustration" : "No visual assigned")</span></div></div>
       @foreach (var lane in TimelineLanes)
       {
         <div class="bc-track">
@@ -115,8 +120,8 @@
           <div class="bc-track-bar">
             @if (sceneTimeline?.Duration is double total && total > 0)
             {
-              @foreach (var clip in sceneTimeline.Cues.Where(c => c.Lane == lane.Id))
-              { <span class="@($"bc-clip bc-{lane.Id}")" style="@ClipStyle(clip,total)" title="@clip.Speaker">@clip.Speaker</span> }
+              @foreach (var clip in sceneTimeline.Cues.Where(c => (c.Lane == "narrator" ? "#narrator" : c.Speaker) == lane.Id))
+              { <span class="@($"bc-clip bc-{(lane.Id == "#narrator" ? "narrator" : "character")}")" style="@ClipStyle(clip,total)" title="@clip.Speaker">@clip.Speaker</span> }
             }
             else { <span class="bc-track-hint">@(sceneTimeline is null ? "—" : "Generate dialogue audio to place clips")</span> }
           </div>
@@ -145,13 +150,13 @@
     @if (projectError is not null) { <p role="alert" class="bc-form-error">@projectError</p> }
   </section>
   <section class="bc-subview" aria-label="Dialogue script intake" hidden="@(studioView != "story")">
-    <div class="bc-page-head"><p class="bc-kicker">SCRIPT INTAKE</p><h1>Add your story</h1><p>Start each scene with <code># Scene 1: Title</code>. Write one <code>Speaker: dialogue</code> per line.</p></div>
+    <div class="bc-page-head"><p class="bc-kicker">SCRIPT INTAKE</p><h1>Add your story</h1><p>Put <code># Characters</code> first, then <code># Story</code> and <code># Scene 1: Title</code>. Write one <code>Speaker: dialogue</code> per line.</p></div>
     <div class="bc-intake-grid">
       <div class="bc-form-card">
         <label for="dialogue-input">Paste your script</label>
         <textarea id="dialogue-input" disabled="@voiceBusy" value="@dialogueScript" @oninput="ChangeDialogue" rows="11" maxlength="250000" spellcheck="false" placeholder="# Scene 1: The veranda"></textarea>
         <label class="bc-file">Import text script<input type="file" accept=".txt,text/plain" @ref="dialogueFile" disabled="@(!ready || voiceBusy)" @onchange="UploadDialogue" /></label>
-        <div class="bc-actions"><button type="button" class="bc-primary" disabled="@(!ready || voiceBusy || string.IsNullOrWhiteSpace(dialogueScript))" @onclick="ReviewDialogue">Review scenes</button><button type="button" disabled="@(!ready || voiceBusy)" @onclick="LoadDialogueExample">Try the Hindi dialogue sample</button></div>
+        <div class="bc-actions"><button type="button" disabled="@(!ready || voiceBusy)" @onclick="LoadCastExample">Load cast-first example</button><button type="button" class="bc-primary" disabled="@(!ready || voiceBusy || string.IsNullOrWhiteSpace(dialogueScript))" @onclick="ReviewDialogue">Review scenes</button><button type="button" disabled="@(!ready || voiceBusy)" @onclick="LoadDialogueExample">Try the Hindi dialogue sample</button></div>
         @if (dialogueError is not null) { <p class="bc-form-error" role="alert">@dialogueError</p> }
       </div>
       <div class="bc-form-card">
@@ -172,15 +177,34 @@
       </div>
     </div>
   </section>
+  @if (studioView == "characters") { <CharacterStudio OnLibraryChanged="RefreshCharacterLibrary" SuggestedName="@suggestedCharacterName" SuggestedPrompt="@suggestedCharacterPrompt" /> }
   <section class="bc-subview" aria-label="Cast and voice settings" hidden="@(studioView != "voices")">
     <div class="bc-page-head"><p class="bc-kicker">CAST</p><h1>Cast &amp; Voices</h1><p>Assign one voice per speaker across all scenes.</p></div>
     <div class="bc-intake-grid">
       <fieldset class="bc-form-card" disabled="@voiceBusy"><legend>Speaker mapping</legend>
+        <div class="bc-actions">
+          <button type="button" disabled="@(!ready)" @onclick="LoadVoiceCatalog">Refresh ElevenLabs voices</button>
+          <button type="button" class="bc-primary" disabled="@(!CanGenerateAll)" @onclick="GenerateAllVoices">Generate All Voices</button>
+        </div>
+        @if (MissingAssignedSpeakers > 0) { <p>Assign a voice to @MissingAssignedSpeakers remaining speaker(s).</p> }
+        <p>Generate All only requests missing clips. Testing a line separately may use provider credits.</p>
+        <audio controls preload="none" @ref="auditionAudio" hidden="@(auditionLabel is null)" aria-label="Voice audition audio"></audio>
+        @if (auditionLabel is not null) { <p role="status">@auditionLabel</p> }
         @if (scriptDraft is not null)
         {
           @foreach (var speaker in scriptDraft.Speakers) {
             <div class="bc-speaker-voice" @key="speaker.Id">
               <strong>@speaker.Name · @(speaker.Role == "narrator" ? "Off-screen narrator" : "Character")</strong>
+              @if (speaker.Appearance is not null) { <p>@speaker.Appearance</p> }
+              @if (speaker.Role == "character")
+              {
+                <label>Character design<select aria-label="@("Character design for " + speaker.Name)" value="@(ProfileFor(speaker)?.Id ?? "")" @onchange="e => SetCharacter(speaker,e)">
+                  <option value="">Select a design</option>
+                  @foreach (var design in CharacterOptions(speaker)) { <option value="@design.Id">@design.Name@(design.BuiltIn ? " (built-in)" : "")</option> }
+                </select></label>
+                @if (ProfileFor(speaker) is null)
+                { <button type="button" @onclick="() => OpenCharacterStudio(speaker)">Design @speaker.Name</button> }
+              }
               <label>Provider<select aria-label="@("Voice provider for " + speaker.Name)" value="@SpeakerProvider(speaker)" @onchange="e => ChangeSpeakerProvider(speaker, e)">
                 <option value="elevenlabs">ElevenLabs</option>
                 <option value="openai">OpenAI</option>
@@ -193,7 +217,29 @@
               }
               else
               {
-                <label>Voice ID<input autocomplete="off" spellcheck="false" aria-label="@("Voice ID for " + speaker.Name)" value="@SpeakerVoice(speaker)" maxlength="80" @onchange="e => ChangeSpeakerVoice(speaker, e)" /></label>
+                if (elevenVoices.Count > 0)
+                {
+                  <label>Voice<select aria-label="@("ElevenLabs voice for " + speaker.Name)" value="@SpeakerVoice(speaker)" @onchange="e => ChangeSpeakerVoice(speaker,e)">
+                    <option value="">Select a voice</option>
+                    @if (!string.IsNullOrWhiteSpace(SpeakerVoice(speaker)) && elevenVoices.All(v => v.VoiceId != SpeakerVoice(speaker)))
+                    { <option value="@SpeakerVoice(speaker)">Current voice ID (not in catalogue)</option> }
+                    @foreach (var voice in elevenVoices) { <option value="@voice.VoiceId">@voice.Name</option> }
+                  </select></label>
+                }
+                else
+                {
+                  <label>Voice ID<input autocomplete="off" spellcheck="false" aria-label="@("Voice ID for " + speaker.Name)" value="@SpeakerVoice(speaker)" maxlength="80" @onchange="e => ChangeSpeakerVoice(speaker, e)" /></label>
+                }
+              }
+              @{ var lines = LinesFor(speaker); }
+              @if (lines.Length > 0)
+              {
+                <label>Test dialogue<select aria-label="@("Test dialogue for " + speaker.Name)" value="@AuditionSource(speaker,lines)" @onchange="e => SetAuditionSource(speaker,e)">
+                  @foreach (var line in lines)
+                  { <option value="@line.Cue.SourceLine">@($"{line.Scene}: {line.Cue.Text}")</option> }
+                </select></label>
+                <button type="button" disabled="@string.IsNullOrWhiteSpace(SpeakerVoice(speaker))" @onclick="() => Audition(speaker)">Test voice for @speaker.Name</button>
+                <details><summary>All @lines.Length dialogue line(s)</summary><ol>@foreach (var line in lines) { <li>@line.Scene: @line.Cue.Text</li> }</ol></details>
               }
             </div>
           }
@@ -236,7 +282,7 @@
           <ul>@foreach (var scene in scriptDraft.Scenes)
           {<li>@scene.Title · @(reviewedScenes.Contains(scene.Id) ? "Reviewed" : IsSupported(scene) ? "Needs review" : "Illustration unavailable")</li>}</ul>
         }
-        <button type="button" disabled="@(voiceBusy || !HasVerandaCast || sceneTimeline?.Duration is null or > 60)" @onclick="ExportVeranda">Export scene MP4</button>
+        <button type="button" disabled="@(voiceBusy || !HasSceneArtwork || sceneTimeline?.Duration is null or > 60)" @onclick="ExportVeranda">Export scene MP4</button>
         <button type="button" class="bc-primary" disabled="@(voiceBusy || !CanRenderFilm || filmLink is not null)" @onclick="RenderFilm">Render full project</button>
       </div>
       <div class="bc-form-card"><h2>Render Queue</h2>
@@ -247,6 +293,16 @@
       </div>
     </div>
   </section>
+  <div hidden aria-hidden="true" @ref="filmStages">
+    @if (filmPreparing && scriptDraft is not null)
+    {
+      @foreach (var scene in scriptDraft.Scenes)
+      {
+        @if (UsesOriginalArt(scene)) { <VerandaStage SceneId="@scene.Id" @key="scene.Id" /> }
+        else { <CastStage Actors="@ActorsFor(scene)" SceneId="@scene.Id" @key="scene.Id" /> }
+      }
+    }
+  </div>
   @if (voicePreviewLabel is not null) { <p class="bc-toast" role="status">@voicePreviewLabel</p> }
   @if (voiceStatus is not null) { <p class="bc-toast" role="status">@voiceStatus</p> }
   @if (voiceError is not null) { <p class="bc-toast bc-error" role="alert">@voiceError</p> }
@@ -258,6 +314,15 @@
     private IJSObjectReference? voicePreview;
     private ElementReference lineAudio;
     private string studioView = "editor";
+    private string? suggestedCharacterName;
+    private string? suggestedCharacterPrompt;
+    private Task OpenCharacterStudio(ScriptSpeaker? speaker = null)
+    {
+        suggestedCharacterName = speaker?.CharacterRef?.StartsWith("saved:",StringComparison.OrdinalIgnoreCase)==true
+            ? speaker.CharacterRef[6..].Trim() : speaker?.Name;
+        suggestedCharacterPrompt = speaker?.Appearance;
+        return SelectStudio("characters");
+    }
     private bool showTimingDetails;
     private int? editorSelectedLine;
     private bool lineEditOpen;
@@ -265,7 +330,20 @@
     private string StudioTitle => string.IsNullOrWhiteSpace(projectName) ? "Untitled project" : projectName;
     private ScriptScene? ActiveStudioScene => scriptDraft?.Scenes.FirstOrDefault(s => s.Id == timelineSceneId);
     private ScriptCue? SelectedStudioCue => ActiveStudioScene?.Cues.FirstOrDefault(c => c.SourceLine == editorSelectedLine);
-    private void SelectStudio(string target) { studioView = target; lineEditOpen = false; }
+    private async Task SelectStudio(string target)
+    {
+        if (voiceBusy) return;
+        var wasVoices = studioView == "voices";
+        studioView = target;
+        lineEditOpen = false;
+        if (wasVoices && target != "voices" && voicePreview is not null)
+        {
+            await voicePreview.InvokeVoidAsync("stopAudition");
+            auditionLabel = null;
+        }
+        if (target == "voices" && scriptDraft is not null && !catalogRequested &&
+            voiceSettings?.Providers.GetValueOrDefault("elevenlabs")==true) await LoadVoiceCatalog();
+    }
     private void ChooseDialogue(ScriptCue cue) { editorSelectedLine = cue.SourceLine; lineEditOpen = false; }
 
     private async Task SelectScene(string id)
@@ -297,9 +375,19 @@
 
     private ElementReference sceneProgress;
     private VerandaStage? verandaStage;
+    private CastStage? castStage;
+    private IJSObjectReference? characterLibrary;
+    private List<CastProfile> designs = [];
+    private readonly Dictionary<string,CastProfile?> sceneCast = new(StringComparer.OrdinalIgnoreCase);
+    private ElementReference filmStages;
+    private bool filmPreparing;
+    private TaskCompletionSource? onFilmStageRendered;
+    private ElementReference? PreviewRoot => ActiveStudioScene is not ScriptScene scene || !IsSupported(scene) ? null :
+        UsesOriginalArt(scene) ? verandaStage?.Root : castStage?.Root;
+
     private static readonly string[] SudhaNames = ["Sudha", "सुधा"];
     private static readonly string[] ChanderNames = ["Chander", "Chandar", "Chandra", "चंदर", "चन्दर", "चंद्र"];
-    private bool HasVerandaCast => scriptDraft?.Scenes.FirstOrDefault(s => s.Id == timelineSceneId) is ScriptScene scene && IsSupported(scene);
+    private bool HasSceneArtwork => scriptDraft?.Scenes.FirstOrDefault(s => s.Id == timelineSceneId) is ScriptScene scene && IsSupported(scene);
     private string? timelineSceneId;
     private string projectName = "";
     private string selectedProject = "";
@@ -311,23 +399,77 @@
     private ElementReference renderStatus;
     private string? filmLink;
     private string? renderError;
-    private sealed record ProjectData(string Name,string Script,Dictionary<string,string> Voices,List<string> Reviewed,List<int>? Ready = null);
+    private sealed record ProjectData(string Name,string Script,Dictionary<string,string> Voices,List<string> Reviewed,List<int>? Ready = null, Dictionary<string,CastProfile?>? Cast = null);
     private sealed record QueueScene(string Id,string Title,TimelineInput[] Lines);
 
-    private bool IsSupported(ScriptScene scene)
+    private ScriptSpeaker[] SceneSpeakers(ScriptScene scene) => scriptDraft is null ? [] :
+        scene.Cues.Select(c => c.SpeakerId).Distinct().Select(id => scriptDraft.Speakers.First(s => s.Id == id)).ToArray();
+    private static string? BuiltinByName(string name) => SudhaNames.Contains(name,StringComparer.OrdinalIgnoreCase) ? "sudha" :
+        ChanderNames.Contains(name,StringComparer.OrdinalIgnoreCase) ? "chander" : null;
+    private CastProfile? ProfileFor(ScriptSpeaker speaker)
     {
-        var cast = TimelineInputs(scene);
-        return cast.Any(c => c.Lane == "character") &&
-            cast.Where(c => c.Lane == "character").All(c =>
-                SudhaNames.Contains(c.Speaker,StringComparer.OrdinalIgnoreCase) || ChanderNames.Contains(c.Speaker,StringComparer.OrdinalIgnoreCase));
+        if (speaker.Role != "character") return null;
+        if (sceneCast.TryGetValue(SpeakerKey(speaker),out var picked)) return picked;
+        var reference = speaker.CharacterRef ?? "auto";
+        if (reference.StartsWith("builtin:",StringComparison.OrdinalIgnoreCase))
+            return designs.FirstOrDefault(x => x.Id.Equals(reference[8..],StringComparison.OrdinalIgnoreCase));
+        if (reference.StartsWith("saved:",StringComparison.OrdinalIgnoreCase))
+            return designs.FirstOrDefault(x => !x.BuiltIn && (x.Id.Equals(reference[6..].Trim(),StringComparison.OrdinalIgnoreCase) ||
+                x.Name.Equals(reference[6..].Trim(),StringComparison.OrdinalIgnoreCase)));
+        return designs.FirstOrDefault(x => x.Id == BuiltinByName(speaker.Name))
+            ?? designs.FirstOrDefault(x => !x.BuiltIn && x.Name.Equals(speaker.Name,StringComparison.OrdinalIgnoreCase));
     }
 
-    private bool CanRenderFilm => scriptDraft is not null && HasVerandaCast &&
+    private IEnumerable<CastProfile> CharacterOptions(ScriptSpeaker speaker)
+    {
+        var current = ProfileFor(speaker);
+        return current is not null && designs.All(x=>x.Id!=current.Id) ? designs.Append(current) : designs;
+    }
+
+    private async Task RefreshCharacterLibrary()
+    {
+        if (characterLibrary is null) return;
+        try { designs = await characterLibrary.InvokeAsync<List<CastProfile>>("listCharacters"); }
+        catch(JSException ex) { voiceError = FirstLine(ex.Message); }
+    }
+
+    private async Task SetCharacter(ScriptSpeaker speaker, ChangeEventArgs e)
+    {
+        if (voiceBusy) return;
+        var value=e.Value?.ToString();
+        var profile=CharacterOptions(speaker).FirstOrDefault(x=>x.Id==value);
+        if(profile?.Id==ProfileFor(speaker)?.Id) return;
+        await StopSceneTimeline();
+        sceneCast[SpeakerKey(speaker)] = profile;
+        foreach(var scene in scriptDraft?.Scenes ?? [])
+            if(scene.Cues.Any(c=>c.SpeakerId==speaker.Id)) reviewedScenes.Remove(scene.Id);
+        await RefreshTimeline();
+    }
+
+    private List<SceneActor> ActorsFor(ScriptScene scene) => SceneSpeakers(scene).Where(s=>s.Role=="character")
+        .Select(s=>(Speaker:s, Profile:ProfileFor(s))).Where(x=>x.Profile is not null)
+        .Select(x=>new SceneActor(x.Speaker.Id,x.Speaker.Name,x.Profile!)).ToList();
+    private bool UsesOriginalArt(ScriptScene scene)
+    {
+        var cast = SceneSpeakers(scene).Where(s=>s.Role=="character").ToArray();
+        return cast.Length > 0 && scriptDraft?.Speakers.All(s=>s.CharacterRef is null) == true &&
+            scriptDraft.Speakers.Count(s=>s.Role=="character")==2 &&
+            scriptDraft.Speakers.Where(s=>s.Role=="character").All(s=>BuiltinByName(s.Name) is not null) &&
+            cast.Select(s=>BuiltinByName(s.Name)).Distinct().Count()==cast.Length &&
+            cast.All(s=>BuiltinByName(s.Name) is string id && ProfileFor(s)?.Id==id);
+    }
+    private bool IsSupported(ScriptScene scene)
+    {
+        var people=SceneSpeakers(scene).Where(s=>s.Role=="character").ToArray();
+        return people.Length <= 4 && people.All(s=>ProfileFor(s) is not null);
+    }
+
+    private bool CanRenderFilm => scriptDraft is not null && HasSceneArtwork &&
         scriptDraft.Scenes.All(s => IsSupported(s) && reviewedScenes.Contains(s.Id) && s.Cues.All(c => readyLines.Contains(c.SourceLine)));
 
     private void ReviewScene()
     {
-        if (timelineSceneId is not null && HasVerandaCast && sceneTimeline?.Duration is double duration && duration <= 60)
+        if (timelineSceneId is not null && HasSceneArtwork && sceneTimeline?.Duration is double duration && duration <= 60)
             reviewedScenes.Add(timelineSceneId);
     }
     private void UnreviewScene()
@@ -347,7 +489,7 @@
         try
         {
             var name = projectName.Trim();
-            await voicePreview.InvokeVoidAsync("saveProject",new ProjectData(name,dialogueScript,voiceIds,[..reviewedScenes]));
+            await voicePreview.InvokeVoidAsync("saveProject",new ProjectData(name,dialogueScript,voiceIds,[..reviewedScenes],Cast:SnapshotCast()));
             await ReadProjectNames();
             selectedProject = name;
             projectStatus = "Saved “" + name + "” in this browser.";
@@ -367,6 +509,8 @@
             projectName=saved.Name;
             voiceIds.Clear();
             foreach(var pair in saved.Voices) voiceIds[pair.Key]=pair.Value;
+            sceneCast.Clear();
+            if(saved.Cast is not null) foreach(var pair in saved.Cast) sceneCast[pair.Key]=pair.Value;
             reviewedScenes.Clear();
             foreach(var id in saved.Reviewed) reviewedScenes.Add(id);
             readyLines.Clear();
@@ -376,8 +520,9 @@
             scriptDraft = await intake.InvokeAsync<ScriptDraft>("reviewScript",dialogueScript);
             timelineSceneId = scriptDraft.Scenes.First().Id;
             editorSelectedLine = ActiveStudioScene?.Cues.FirstOrDefault()?.SourceLine;
+            AutoAssignVoices();
             await RefreshTimeline();
-            SelectStudio("editor");
+            studioView = "editor"; lineEditOpen = false;
             projectStatus = "Opened “" + saved.Name + "”.";
         }
         catch (JSException ex) { projectError = FirstLine(ex.Message); }
@@ -386,17 +531,21 @@
 
     private async Task RenderFilm()
     {
-        if (voicePreview is null || scriptDraft is null || verandaStage is null || voiceBusy || !CanRenderFilm) return;
+        if (voicePreview is null || scriptDraft is null || voiceBusy || !CanRenderFilm) return;
         voiceBusy=true;renderError=null;
         try
         {
             var jobs=scriptDraft.Scenes.Select(s=>new QueueScene(s.Id,s.Title,TimelineInputs(s))).ToArray();
             using var limit = new CancellationTokenSource(TimeSpan.FromHours(2));
-            filmLink = await voicePreview.InvokeAsync<string>("exportFilm",limit.Token,verandaStage.Root,jobs,renderProgress,renderStatus);
+            onFilmStageRendered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            filmPreparing = true;
+            await InvokeAsync(StateHasChanged);
+            await onFilmStageRendered.Task.WaitAsync(limit.Token);
+            filmLink = await voicePreview.InvokeAsync<string>("exportFilm",limit.Token,PreviewRoot,jobs,renderProgress,renderStatus,filmStages);
         }
         catch(JSException ex) {renderError=FirstLine(ex.Message);}
         catch(OperationCanceledException) {renderError="The render did not finish within two hours.";}
-        finally{voiceBusy=false;}
+        finally{voiceBusy=false;filmPreparing=false;onFilmStageRendered=null;}
     }
 
     private async Task ClearFilm()
@@ -413,10 +562,15 @@
     }
 
     private SceneTimeline? sceneTimeline;
-    private sealed record TimelineInput(int Line, string Lane, string Speaker);
+    private sealed record TimelineInput(int Line, string Lane, string Speaker, string? ActorId);
     private sealed record SceneTimeline(List<TimelineCue> Cues, double? Duration, int PendingCount);
     private sealed record TimelineCue(int Line, string Lane, string Speaker, double? Duration, double? Start, double? End);
-    private static readonly (string Id, string Label)[] TimelineLanes = [("narrator", "Narrator"), ("character", "Characters")];
+    private IEnumerable<(string Id,string Label)> TimelineLanes => ActiveStudioScene is ScriptScene scene
+        ? SceneSpeakers(scene).OrderBy(s=>s.Role=="narrator" ? 0 : 1)
+            .Select(s=>(s.Role=="narrator" ? "#narrator" : s.Name,s.Role=="narrator" ? "Narrator" : s.Name))
+        : [("#narrator","Narrator")];
+    private Dictionary<string,CastProfile?> SnapshotCast() => scriptDraft?.Speakers.Where(s=>s.Role=="character")
+        .ToDictionary(SpeakerKey,ProfileFor,StringComparer.OrdinalIgnoreCase) ?? new(StringComparer.OrdinalIgnoreCase);
 
     private static string Seconds(double? value) => value is double seconds ? Num(seconds) + " s" : "—";
     private static string ClipStyle(TimelineCue cue, double total) =>
@@ -427,7 +581,11 @@
         scene ??= scriptDraft?.Scenes.FirstOrDefault(s => s.Id == timelineSceneId);
         if (scriptDraft is null || scene is null) return [];
         var cast = scriptDraft.Speakers.ToDictionary(s => s.Id);
-        return scene.Cues.Select(c => new TimelineInput(c.SourceLine, cast[c.SpeakerId].Role, cast[c.SpeakerId].Name)).ToArray();
+        var original=UsesOriginalArt(scene);
+        return scene.Cues.Select(c => {
+            var s=cast[c.SpeakerId];
+            return new TimelineInput(c.SourceLine,s.Role,s.Name,s.Role=="narrator" ? null : original ? BuiltinByName(s.Name) : s.Id);
+        }).ToArray();
     }
 
     private async Task RefreshTimeline()
@@ -441,19 +599,19 @@
     {
         if (voicePreview is null || voiceBusy || sceneTimeline?.Duration is null) return;
         voiceBusy = true; voiceError = null; voicePreviewLabel = null; selectedVoiceLine = null;
-        try { await voicePreview.InvokeVoidAsync("playTimeline", sceneProgress, TimelineInputs(), HasVerandaCast ? verandaStage?.Root : null); }
+        try { await voicePreview.InvokeVoidAsync("playTimeline", sceneProgress, TimelineInputs(), PreviewRoot); }
         catch (JSException ex) { voiceError = FirstLine(ex.Message); }
         finally { voiceBusy = false; }
     }
 
     private async Task ExportVeranda()
     {
-        if (voicePreview is null || verandaStage is null || voiceBusy || sceneTimeline?.Duration is null or > 60) return;
+        if (voicePreview is null || PreviewRoot is not ElementReference stage || voiceBusy || sceneTimeline?.Duration is null or > 60) return;
         voiceBusy = true; voiceError = null; voicePreviewLabel = null;
         voiceStatus = "Recording and encoding the scene. Keep this tab open.";
         try
         {
-            await voicePreview.InvokeAsync<long>("exportVerandaScene", verandaStage.Root, TimelineInputs());
+            await voicePreview.InvokeAsync<long>("exportVerandaScene", stage, TimelineInputs());
             voiceStatus = "Scene MP4 downloaded.";
         }
         catch (JSException ex) { voiceStatus = null; voiceError = FirstLine(ex.Message); }
@@ -477,18 +635,20 @@
     private ScriptDraft? scriptDraft;
     private sealed record ScriptDraft(List<ScriptScene> Scenes, List<ScriptSpeaker> Speakers, int LineCount);
     private sealed record ScriptScene(string Id, string Title, List<ScriptCue> Cues);
-    private sealed record ScriptSpeaker(string Id, string Name, string Role);
+    private sealed record ScriptSpeaker(string Id, string Name, string Role, string? CharacterRef = null, string? Appearance = null);
     private sealed record ScriptCue(string SpeakerId, string Text, int SourceLine);
     private bool ready;
     private static string Num(double value) => value.ToString("0.00", CultureInfo.InvariantCulture);
 
     protected override async Task OnAfterRenderAsync(bool first)
     {
-        if (!first) return;
+        if (!first) { onFilmStageRendered?.TrySetResult(); return; }
         try
         {
             intake = await JS.InvokeAsync<IJSObjectReference>("import", "./js/script-intake.js");
             voicePreview = await JS.InvokeAsync<IJSObjectReference>("import", "./js/voice-preview.js");
+            characterLibrary = await JS.InvokeAsync<IJSObjectReference>("import", "./js/character-library.js");
+            await RefreshCharacterLibrary();
             ready = true;
             try { voiceSettings = await voicePreview.InvokeAsync<VoiceSettings>("getVoiceSettings"); } catch(JSException) { /* F5 can run without the local bridge. */ }
             try { await ReadProjectNames(); } catch(JSException ex) { projectError=FirstLine(ex.Message); }
@@ -524,6 +684,8 @@
     {
         if (voiceBusy || assignment == VoiceAssignment(speaker)) return;
         voiceIds[SpeakerKey(speaker)] = assignment;
+        if (voicePreview is not null) await voicePreview.InvokeVoidAsync("stopAudition");
+        auditionLabel=null;
         var affected = scriptDraft?.Scenes.SelectMany(s => s.Cues).Where(c => c.SpeakerId == speaker.Id).Select(c => c.SourceLine).ToArray() ?? [];
         foreach (var line in affected) readyLines.Remove(line);
         foreach (var scene in scriptDraft?.Scenes ?? [])
@@ -561,6 +723,7 @@
             voiceSettings = await voicePreview.InvokeAsync<VoiceSettings>("updateVoiceSettings",
                 provider, action, action == "save" ? KeyDraft(provider) : null);
             SetKeyDraft(provider,"");
+            if (provider == "elevenlabs") { catalogRequested = false; elevenVoices.Clear(); }
             voiceStatus = ProviderName(provider) + (action == "save" ? " key saved. Use Test connection to verify it." : " saved key removed.");
         }
         catch(JSException ex) { voiceError = FirstLine(ex.Message); }
@@ -574,9 +737,122 @@
         try
         {
             if (await voicePreview.InvokeAsync<bool>("testVoiceConnection", provider)) voiceStatus = ProviderName(provider) + " connected.";
+            if (provider == "elevenlabs" && voiceSettings?.Providers.GetValueOrDefault("elevenlabs")==true)
+                await LoadVoiceCatalogCore();
         }
         catch (JSException ex) { voiceError = FirstLine(ex.Message); }
         finally { voiceBusy = false; }
+    }
+
+    private sealed record AccountVoice(string VoiceId,string Name,string? Gender = null);
+    private List<AccountVoice> elevenVoices = [];
+    private bool catalogRequested;
+    private ElementReference auditionAudio;
+    private string? auditionLabel;
+    private readonly Dictionary<string,int> auditionLines = new(StringComparer.OrdinalIgnoreCase);
+    private sealed record LabeledCue(string Scene,ScriptCue Cue);
+    private CancellationTokenSource? pendingPromptReview;
+
+    private LabeledCue[] LinesFor(ScriptSpeaker speaker) => scriptDraft?.Scenes
+        .SelectMany(s=>s.Cues.Where(c=>c.SpeakerId==speaker.Id).Select(c=>new LabeledCue(s.Title,c))).ToArray() ?? [];
+    private int AuditionSource(ScriptSpeaker speaker,LabeledCue[] lines) =>
+        lines.Any(x=>x.Cue.SourceLine==auditionLines.GetValueOrDefault(speaker.Id))
+            ? auditionLines[speaker.Id] : lines[0].Cue.SourceLine;
+    private void SetAuditionSource(ScriptSpeaker speaker,ChangeEventArgs e)
+    {
+        if(int.TryParse(e.Value?.ToString(),out var line)) auditionLines[speaker.Id]=line;
+    }
+
+    private int MissingAssignedSpeakers => scriptDraft?.Speakers.Count(s=>string.IsNullOrWhiteSpace(SpeakerVoice(s)) && LinesFor(s).Length>0) ?? 0;
+    private bool CanGenerateAll => voicePreview is not null && !voiceBusy && scriptDraft is not null &&
+        scriptDraft.LineCount > readyLines.Count && MissingAssignedSpeakers == 0;
+    private async Task LoadVoiceCatalog()
+    {
+        if (voicePreview is null || voiceBusy) return;
+        voiceBusy = true;
+        voiceError = null; voiceStatus = null;
+        try
+        {
+            await LoadVoiceCatalogCore();
+            voiceStatus = elevenVoices.Count == 0 ? "No ElevenLabs voices are available on this account." :
+                $"Loaded {elevenVoices.Count} ElevenLabs voices. Review the assigned voices before generating.";
+        }
+        catch (JSException ex) { voiceError = FirstLine(ex.Message); }
+        finally { voiceBusy = false; }
+    }
+
+    private async Task LoadVoiceCatalogCore()
+    {
+        if (voicePreview is null) return;
+        catalogRequested = true;
+        elevenVoices = await voicePreview.InvokeAsync<List<AccountVoice>>("getElevenLabsVoices");
+        AutoAssignVoices();
+    }
+
+    private void AutoAssignVoices()
+    {
+        if (scriptDraft is null || elevenVoices.Count==0) return;
+        var used = scriptDraft.Speakers.Where(s=>SpeakerProvider(s)=="elevenlabs")
+            .Select(SpeakerVoice).Where(v=>!string.IsNullOrWhiteSpace(v)).ToHashSet(StringComparer.Ordinal);
+        // Assign known leads first so the off-screen narrator doesn't take their best options.
+        foreach(var speaker in scriptDraft.Speakers.OrderBy(s=>BuiltinByName(s.Name) is null ? 1 : 0))
+        {
+            if (!string.IsNullOrWhiteSpace(SpeakerVoice(speaker)) || LinesFor(speaker).Length==0) continue;
+            var available = elevenVoices.Where(v=>!used.Contains(v.VoiceId)).ToArray();
+            var target = BuiltinByName(speaker.Name) switch { "sudha"=>"female", "chander"=>"male", _=>null };
+            var chosen = target is null ? available.FirstOrDefault() :
+                available.FirstOrDefault(v=>string.Equals(v.Gender,target,StringComparison.OrdinalIgnoreCase)) ?? available.FirstOrDefault();
+            if(chosen is null) continue;
+            voiceIds[SpeakerKey(speaker)] = chosen.VoiceId;
+            used.Add(chosen.VoiceId);
+        }
+    }
+
+    private async Task Audition(ScriptSpeaker speaker)
+    {
+        var lines = LinesFor(speaker);
+        if (voicePreview is null || voiceBusy || string.IsNullOrWhiteSpace(SpeakerVoice(speaker)) || lines.Length == 0) return;
+        var line = lines.First(x=>x.Cue.SourceLine==AuditionSource(speaker,lines)).Cue;
+        voiceBusy = true; voiceStatus = null; voiceError = null;
+        auditionLabel = $"{speaker.Name} · Test line {line.SourceLine}";
+        await InvokeAsync(StateHasChanged);
+        try { await voicePreview.InvokeVoidAsync("auditionLine",auditionAudio,SpeakerVoice(speaker),line.Text,SpeakerProvider(speaker)); }
+        catch(JSException ex) { auditionLabel=null;voiceError=FirstLine(ex.Message); }
+        finally { voiceBusy=false; }
+    }
+
+    private async Task GenerateAllVoices()
+    {
+        if (!CanGenerateAll || voicePreview is null || scriptDraft is null) return;
+        var draft=scriptDraft;
+        var pending=draft.Scenes.SelectMany(s=>s.Cues.Where(c=>!readyLines.Contains(c.SourceLine))
+            .Select(c=>(Scene:s, Cue:c, Speaker:draft.Speakers.First(p=>p.Id==c.SpeakerId)))).ToArray();
+        voiceBusy=true;voiceError=null;voiceStatus=null;
+        var completed=0;
+        try
+        {
+            await voicePreview.InvokeVoidAsync("stopAudition");
+            auditionLabel=null;
+            foreach(var take in pending)
+            {
+                voiceStatus=$"Generating {completed+1}/{pending.Length} · {take.Speaker.Name}";
+                await InvokeAsync(StateHasChanged);
+                await voicePreview.InvokeVoidAsync("generateLine",take.Cue.SourceLine,SpeakerVoice(take.Speaker),take.Cue.Text,SpeakerProvider(take.Speaker));
+                readyLines.Add(take.Cue.SourceLine);
+                reviewedScenes.Remove(take.Scene.Id);
+                completed++;
+            }
+            voiceStatus=$"{completed} voice clip(s) placed in the timeline.";
+        }
+        catch(JSException ex)
+        {
+            voiceStatus=$"Stopped after {completed} of {pending.Length} new clips. Generate All resumes the missing lines.";
+            voiceError=FirstLine(ex.Message);
+        }
+        finally
+        {
+            try { await RefreshTimeline(); } finally { voiceBusy=false; }
+        }
     }
 
     private async Task GenerateVoice(ScriptSpeaker speaker, ScriptCue cue)
@@ -623,12 +899,29 @@
 
     private async Task ChangeDialogue(ChangeEventArgs args)
     {
+        pendingPromptReview?.Cancel();
+        pendingPromptReview?.Dispose();
+        pendingPromptReview = null;
         dialogueScript = args.Value?.ToString() ?? "";
+        var current = dialogueScript;
         scriptDraft = null;
+        sceneCast.Clear(); auditionLines.Clear();
         sceneTimeline = null;
         dialogueError = null;
         if (readyLines.Count != 0) await ResetVoicePreviews();
         else reviewedScenes.Clear();
+        if (!(current.TrimStart().StartsWith("# Characters",StringComparison.OrdinalIgnoreCase) ||
+              current.TrimStart().StartsWith("# Cast",StringComparison.OrdinalIgnoreCase) ||
+              current.TrimStart().StartsWith("# पात्र",StringComparison.Ordinal))) return;
+        pendingPromptReview = new();
+        var token = pendingPromptReview.Token;
+        try
+        {
+            await Task.Delay(400,token);
+            if (!token.IsCancellationRequested && current == dialogueScript && scriptDraft is null)
+                await ReviewDialogue();
+        }
+        catch (OperationCanceledException) { }
     }
 
     private async Task ReviewDialogue()
@@ -638,10 +931,16 @@
         dialogueError = null;
         try
         {
-            scriptDraft = await intake.InvokeAsync<ScriptDraft>("reviewScript", dialogueScript);
+            var submitted = dialogueScript;
+            var parsed = await intake.InvokeAsync<ScriptDraft>("reviewScript", submitted);
+            if (submitted != dialogueScript) return;
+            scriptDraft = parsed;
             if (!scriptDraft.Scenes.Any(c => c.Id == timelineSceneId)) timelineSceneId = scriptDraft.Scenes.First().Id;
             if (SelectedStudioCue is null) editorSelectedLine = ActiveStudioScene?.Cues.FirstOrDefault()?.SourceLine;
+            AutoAssignVoices();
             await RefreshTimeline();
+            if (!catalogRequested && voiceSettings?.Providers.GetValueOrDefault("elevenlabs")==true)
+                await LoadVoiceCatalog();
         }
         catch (JSException ex) { dialogueError = FirstLine(ex.Message); }
     }
@@ -649,7 +948,14 @@
     private async Task LoadDialogueExample()
     {
         if (intake is null || voiceBusy) return;
-        try { await ResetVoicePreviews(); dialogueScript = await intake.InvokeAsync<string>("sampleScript"); projectName = "Veranda example"; await ReviewDialogue(); }
+        try { await ResetVoicePreviews(); sceneCast.Clear(); auditionLines.Clear(); dialogueScript = await intake.InvokeAsync<string>("sampleScript"); projectName = "Veranda example"; await ReviewDialogue(); }
+        catch (JSException ex) { dialogueError = FirstLine(ex.Message); }
+    }
+
+    private async Task LoadCastExample()
+    {
+        if (intake is null || voiceBusy) return;
+        try { await ResetVoicePreviews(); sceneCast.Clear(); auditionLines.Clear(); dialogueScript = await intake.InvokeAsync<string>("castSampleScript"); projectName = "Veranda cast example"; await ReviewDialogue(); }
         catch (JSException ex) { dialogueError = FirstLine(ex.Message); }
     }
 
@@ -660,7 +966,7 @@
         try
         {
             var value = await intake.InvokeAsync<string?>("readDialogueFile", dialogueFile);
-            if (value is not null) { await ResetVoicePreviews(); dialogueScript = value; await ReviewDialogue(); }
+            if (value is not null) { await ResetVoicePreviews(); sceneCast.Clear(); auditionLines.Clear(); dialogueScript = value; await ReviewDialogue(); }
         }
         catch (JSException ex) { dialogueError = FirstLine(ex.Message); }
     }
@@ -670,6 +976,9 @@
     {
         try
         {
+            pendingPromptReview?.Cancel();
+            pendingPromptReview?.Dispose();
+            if (characterLibrary is not null) await characterLibrary.DisposeAsync();
             if (intake is not null) await intake.DisposeAsync();
             if (voicePreview is not null) { await voicePreview.InvokeVoidAsync("disposeVoicePreviews"); await voicePreview.DisposeAsync(); }
         }

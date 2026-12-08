@@ -40,6 +40,12 @@ createServer(async (req,res) => {
     if (pathname.startsWith('/api/')) {
       if (req.headers.origin && req.headers.origin !== origin) return sendJson(res,403,{error:'Only the local studio can call this API.'});
       if (pathname === '/api/voice/status' && req.method === 'GET') return sendJson(res,200,settings.state());
+      if (pathname === '/api/voice/catalog' && req.method === 'GET') {
+        const site = req.headers['sec-fetch-site'];
+        if (site && site !== 'same-origin' && site !== 'none')
+          return sendJson(res,403,{error:'Only the local studio can load the voice catalogue.'});
+        return sendJson(res,200,{voices:await voiceService('elevenlabs').listVoices()});
+      }
       const job = /^\/api\/render\/jobs\/([a-f0-9-]{36})(?:\/(scene|finish|cancel|download)(?:\/(\d{1,2}))?)?$/.exec(pathname);
       if (job && req.method === 'GET') {
         if (job[2] === 'download') {

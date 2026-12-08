@@ -100,3 +100,7 @@ body{background:#17181d!important;color:#eeedf5!important}
 .bc-timing-table{width:100%;table-layout:fixed;margin:.6rem 0;font-size:.82rem;text-align:left}
 .bc-timing-table th,.bc-timing-table td{padding:.28rem .2rem;border-bottom:1px solid var(--bc-border);overflow-wrap:anywhere}
 .bc-form-error{color:#fecaca;background:#451f2c;border-radius:7px;padding:8px 10px;overflow-wrap:anywhere}
+.bc-speaker-voice label:has(select){display:grid;gap:5px}
+.bc-speaker-voice select{width:100%;text-overflow:ellipsis}
+.bc-speaker-voice details ol{max-height:12rem;overflow:auto;padding-left:1.25rem}
+.bc-track>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

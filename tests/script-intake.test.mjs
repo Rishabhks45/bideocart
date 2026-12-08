@@ -18,3 +18,16 @@ test('malformed dialogue identifies the source line; empty scenes are rejected',
  assert.throws(()=>reviewScript('# Scene 1: Empty\n# Scene 2: Next\nSudha: Hi'),/has no dialogue/);
  assert.throws(()=>reviewScript('Sudha: Hi'),/Line 1: Start with a heading/);
 });
+
+test('character-first prompt preserves cast references and original source lines', () => {
+ const draft=reviewScript('# Characters\nGuide: narrator\nसुधा: builtin:sudha | Rose sari\nRavi: saved:Ravi Winter\n\n# Story\n# Scene 1: Courtyard\nGuide: शाम हुई।\nसुधा: नमस्ते।\nRavi: जी।');
+ assert.deepEqual(draft.speakers.map(s=>[s.name,s.role,s.characterRef,s.appearance]), [
+  ['Guide','narrator',undefined,undefined],['सुधा','character','builtin:sudha','Rose sari'],['Ravi','character','saved:Ravi Winter',undefined]]);
+ assert.deepEqual(draft.scenes[0].cues.map(c=>c.sourceLine),[8,9,10]);
+ assert.equal(draft.scenes[0].cues[2].speakerId,draft.speakers[2].id);
+});
+
+test('character-first prompt reports unknown speakers instead of guessing', () => {
+ assert.throws(()=>reviewScript('# Characters\nSudha: auto | Red sari\n# Story\n# Scene 1: Room\nRavi: Hello.'),/Line 5: .*not in # Characters/);
+ assert.throws(()=>reviewScript('# Characters\nSudha: auto\n# Scene 1: Room\nSudha: Hello.'),/Line 3: Add # Story/);
+});

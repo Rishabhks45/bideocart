@@ -26,16 +26,34 @@ Set `BIDEOCART_BROWSER` to an installed Chromium executable if needed. For an in
 
 Next: native scene editing, optional voice import and speaker alignment, richer character anatomy and acting, and a repeatable side-by-side visual benchmark. No objective superiority over the reference is claimed yet.
 
-## Dialogue script review
+## Character-first story prompts
 
-In **Add story**, paste a chapter or import a UTF-8 .txt file:
+In **Add story**, paste a script or import a UTF-8 `.txt` file:
 
-    # Scene 1: The veranda
-    Storyteller: फिर सुधा बोलती है…
-    Sudha: चंदर, एक बात बोलें?
-    Chander: हाँ, बोलो।
+```text
+# Characters
+Storyteller: narrator
+Sudha: builtin:sudha | Hair in a bun, warm rose sari
+Chander: builtin:chander | Short dark hair, ivory kurta
 
-The review shows scenes, speakers and dialogue in Studio. Narrator aliases map to one off-screen narrator. Review does not generate audio or video.
+# Story
+# Scene 1: The veranda
+Storyteller: फिर सुधा बोलती है…
+Sudha: चंदर, एक बात बोलें?
+Chander: हाँ, बोलो।
+```
+
+Use `saved:Character Name` to reuse a saved design, or `auto | Look prompt` to
+match a built-in or saved character by name. The look text describes the
+design; it does not overwrite a named built-in or saved design. The cast-first
+prompt is parsed after pasting. Use **Review scenes** to validate explicitly.
+Older scene-only scripts also work. Import never requests speech or renders a video.
+
+Use **Character Studio** to describe, preview and save a custom illustrated
+character. The local vector generator understands named colors or hex values,
+hair styles and beard descriptions. It does not produce photorealistic art.
+Saved designs can be selected in **Cast & Voices** and reused across stories.
+The off-screen narrator only has a voice.
 
 ## Voice providers (local)
 
@@ -50,7 +68,10 @@ node server/local-studio.mjs dist/wwwroot
 ```
 
 Open `http://127.0.0.1:17848`. In **Cast & Voices**, choose **ElevenLabs**
-or **OpenAI** for each speaker. Enter the ElevenLabs voice ID or pick an
+or **OpenAI** for each speaker. The ElevenLabs account catalogue fills the
+dropdown and suggests distinct voices when available; you can change any
+assignment. Enter a voice ID manually if the key does not have catalogue
+permission, or pick an
 OpenAI preset. Enter the API key under **Voice providers**, click **Save**
 and then **Test connection**. Saved keys stay in a local configuration
 file under your operating-system user profile (not in the browser, project
@@ -68,8 +89,12 @@ API key with model access and billing enabled; keep it out of source control
 and the browser. The connection test creates a session without sending dialogue
 or requesting audio.
 
-**Generate** and **Regenerate** send just that line to its assigned provider
-and can use API credits. **Play** reuses the local take. Listen to generated
+**Test voice** auditions a dialogue line without placing it on the timeline.
+**Generate All Voices** processes the missing lines in script order and puts
+each completed clip on its scene and speaker's track. If a provider fails,
+the next click resumes missing lines without regenerating completed takes.
+Per-line **Generate** and **Regenerate** still work. Providers can charge for
+generation and audition; **Play** reuses the local take. Listen to generated
 lines before export, as the model may not always read them exactly as written.
 Disclose that generated voices are AI-generated when sharing the output.
 The local server is designed for loopback only, not public hosting.
@@ -78,24 +103,24 @@ The local server is designed for loopback only, not public hosting.
 
 After generating the lines, select a scene in **Scene timeline**. The actual
 decoded audio lengths determine the clip positions, with a 150 ms gap between
-lines. Narration and character dialogue display on separate tracks. Missing
+lines. Narration and each character have separate tracks. Missing
 clips are marked as pending rather than assigned guessed timings. **Play timeline**
 plays the selected scene locally and does not make more voice provider requests.
 The illustrated preview and MP4 export use these same timed clips.
 
-### Illustrated Sudha and Chander preview
+### Illustrated cast preview
 
-A scene containing both Sudha and Chander shows its 9:16 illustrated veranda.
-The two characters reuse the same vector designs. Timeline playback moves only
-the mouth of the currently audible mapped character. The off-screen narrator,
-other speakers, and inter-line gaps leave both mouths closed. This first pass
+Each scene uses a 9:16 illustrated veranda backdrop and the assigned designs
+for up to four on-screen characters. Timeline playback moves only the mouth of
+the currently audible mapped character. Narrator-only scenes show the backdrop
+with no actor. This first pass
 uses actual audio loudness, not Hindi phoneme alignment or photorealistic
 acting.
 
-### Veranda test scene MP4
+### Scene MP4
 
 With FFmpeg (libx264 and AAC) on PATH, start the loopback studio as above.
-Generate every line for the illustrated Sudha–Chander scene and choose
+Generate every line for an illustrated scene and choose
 **Export scene MP4**. Keep the browser tab visible during the capture. The
 browser sends its WebM capture only to the local studio, which encodes
 720×1280 H.264/AAC MP4. This does not send new voice provider requests. This export
@@ -111,8 +136,7 @@ site data does. Save with the same name to update an existing project.
 Review a scene after all its dialogue is generated, then select **Mark scene
 reviewed**. Changing a voice or regenerating a take revokes the relevant review.
 **Render full project** becomes available only when all scenes are supported and
-reviewed. This renderer uses the illustrated veranda with Sudha, Chander and
-off-screen narration; it does not invent new artwork for different locations.
+reviewed. The renderer captures the assigned cast for each scene. Story headings do not generate separate location artwork.
 Keep the tab open and visible during capture. Encoded scene files are joined
 in order by the local FFmpeg server. Temporary render links expire; save
 the MP4 before closing the studio. The render queue is not resumable after a

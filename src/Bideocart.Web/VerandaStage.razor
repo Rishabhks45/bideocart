@@ -1,4 +1,4 @@
-<div class="veranda-stage" data-active-actor="none" @ref="Root">
+<div class="veranda-stage" data-active-actor="none" data-stage-scene="@SceneId" @ref="Root">
   <svg viewBox="0 0 360 640" width="360" height="640" role="img" aria-label="Vertical illustrated veranda with Sudha facing Chander">
     <defs>
       <linearGradient id="bcVerandaDusk" x2="0" y2="1" gradientUnits="objectBoundingBox">
@@ -71,5 +71,6 @@
 </div>
 
 @code {
+    [Parameter] public string? SceneId { get; set; }
     public ElementReference Root { get; private set; }
 }

@@ -1,6 +1,6 @@
 export const gapSeconds = 0.15;
 export type TimelineLane = 'narrator' | 'character';
-export interface TimelineInput { line: number; lane: TimelineLane; speaker: string; duration: number | null }
+export interface TimelineInput { line: number; lane: TimelineLane; speaker: string; duration: number | null; actorId?: string | null }
 export interface TimelineCue extends TimelineInput { start: number | null; end: number | null }
 export interface TimelinePlan { cues: TimelineCue[]; duration: number | null; pendingCount: number }
 
