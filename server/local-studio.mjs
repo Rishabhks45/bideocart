@@ -7,6 +7,7 @@ import { createVoiceService } from './voice.mjs';
 import { createOpenAIVoiceService } from './openai-voice.mjs';
 import { defaultVoiceSettingsFile, openVoiceSettings } from './voice-settings.mjs';
 import { encodeSceneMp4, readWebm } from './scene-mp4.mjs';
+import { encodeProjectMp3, readProjectPcm } from './audio-mp3.mjs';
 import { createRender, renderStatus, appendScene, finishRender, cancelRender, downloadRender } from './render-jobs.mjs';
 
 const port = Number(process.env.BIDEOCART_PORT ?? 17848);
@@ -60,6 +61,15 @@ createServer(async (req,res) => {
       if (job?.[2] === 'scene' && job[3] !== undefined) return sendJson(res,200,await appendScene(job[1],Number(job[3]),req));
       if (job?.[2] === 'finish' && job[3] === undefined) return sendJson(res,200,await finishRender(job[1]));
       if (job?.[2] === 'cancel' && job[3] === undefined) { await cancelRender(job[1]); return sendJson(res,200,{cancelled:true}); }
+      if (pathname === '/api/render/project-mp3') {
+        if (encoding) return sendJson(res,429,{error:'Another export is encoding.'});
+        encoding = true;
+        try {
+          const mp3 = await encodeProjectMp3(await readProjectPcm(req));
+          res.writeHead(200,{'content-type':'audio/mpeg','content-length':mp3.length,'cache-control':'no-store'}).end(mp3);
+        } finally { encoding = false; }
+        return;
+      }
       if (pathname === '/api/render/scene-mp4') {
         if (encoding) return sendJson(res,429,{error:'Another scene is encoding.'});
         encoding = true;

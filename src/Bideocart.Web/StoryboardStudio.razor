@@ -185,6 +185,7 @@
         <div class="bc-actions">
           <button type="button" disabled="@(!ready)" @onclick="LoadVoiceCatalog">Refresh ElevenLabs voices</button>
           <button type="button" class="bc-primary" disabled="@(!CanGenerateAll)" @onclick="GenerateAllVoices">Generate All Voices</button>
+          <button type="button" disabled="@(voiceBusy || !CanExportAudio)" @onclick="ExportProjectAudio">Download MP3</button>
         </div>
         @if (MissingAssignedSpeakers > 0) { <p>Assign a voice to @MissingAssignedSpeakers remaining speaker(s).</p> }
         <p>Generate All only requests missing clips. Testing a line separately may use provider credits.</p>
@@ -276,6 +277,13 @@
   <section class="bc-subview" aria-label="Render queue" hidden="@(studioView != "export")">
     <div class="bc-page-head"><p class="bc-kicker">DELIVERY</p><h1>Review &amp; Export</h1><p>9:16 · 720×1280 · H.264/AAC MP4</p></div>
     <div class="bc-intake-grid">
+      <div class="bc-form-card"><h2>Audio only</h2>
+        <p>Downloads the generated voices in scene order. No video render or scene review needed.</p>
+        <button type="button" disabled="@(voiceBusy || !CanExportAudio)" @onclick="ExportProjectAudio">Download MP3</button>
+        @if (!CanExportAudio) { <p class="bc-hint">Generate all dialogue in Cast &amp; Voices first.</p> }
+        @if (audioExportError is not null) { <p role="alert" class="bc-form-error">@audioExportError</p> }
+        else if (audioExportStatus is not null) { <p role="status">@audioExportStatus</p> }
+      </div>
       <div class="bc-form-card"><h2>Preflight</h2><p>Mark supported scenes reviewed in Studio. Keep this tab visible while capturing video.</p>
         @if (scriptDraft is not null)
         {
@@ -399,6 +407,8 @@
     private ElementReference renderStatus;
     private string? filmLink;
     private string? renderError;
+    private string? audioExportStatus;
+    private string? audioExportError;
     private sealed record ProjectData(string Name,string Script,Dictionary<string,string> Voices,List<string> Reviewed,List<int>? Ready = null, Dictionary<string,CastProfile?>? Cast = null);
     private sealed record QueueScene(string Id,string Title,TimelineInput[] Lines);
 
@@ -464,6 +474,9 @@
         return people.Length <= 4 && people.All(s=>ProfileFor(s) is not null);
     }
 
+    private bool CanExportAudio => voicePreview is not null && scriptDraft is { LineCount: > 0 } &&
+        scriptDraft.Scenes.All(s => s.Cues.All(c => readyLines.Contains(c.SourceLine)));
+
     private bool CanRenderFilm => scriptDraft is not null && HasSceneArtwork &&
         scriptDraft.Scenes.All(s => IsSupported(s) && reviewedScenes.Contains(s.Id) && s.Cues.All(c => readyLines.Contains(c.SourceLine)));
 
@@ -526,6 +539,23 @@
             projectStatus = "Opened “" + saved.Name + "”.";
         }
         catch (JSException ex) { projectError = FirstLine(ex.Message); }
+        finally { voiceBusy = false; }
+    }
+
+    private async Task ExportProjectAudio()
+    {
+        if (voicePreview is null || scriptDraft is null || voiceBusy || !CanExportAudio) return;
+        voiceBusy = true;
+        audioExportError = null;
+        voiceError = null;
+        audioExportStatus = voiceStatus = "Preparing MP3…";
+        try
+        {
+            var scenes = scriptDraft.Scenes.Select(s => new QueueScene(s.Id,s.Title,TimelineInputs(s))).ToArray();
+            await voicePreview.InvokeVoidAsync("exportProjectAudio", scenes, StudioTitle);
+            audioExportStatus = voiceStatus = "MP3 download started.";
+        }
+        catch (JSException ex) { audioExportError = voiceError = FirstLine(ex.Message); }
         finally { voiceBusy = false; }
     }
 

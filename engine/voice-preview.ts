@@ -4,6 +4,7 @@ export { listStoredProjects };
 import { convertAndDownload, recordVeranda } from './veranda-export.js';
 import { actorFor, drawMouths, mouthAmount, stageMouths } from './veranda-actors.js';
 import { planTimeline } from './dialogue-timeline.js';
+import { downloadProjectMp3 } from './audio-export.js';
 import type { TimelineInput, TimelinePlan } from './dialogue-timeline.js';
 
 const clips = new Map<number, { blob: Blob; duration: number }>();
@@ -282,6 +283,10 @@ async function jobCall(path:string,body?:Blob|string):Promise<QueueResult> {
     }));
     return response.json();
 }
+export async function exportProjectAudio(scenes: QueueScene[], title: string): Promise<void> {
+    await downloadProjectMp3(scenes.map(s => getSceneTimeline(s.lines)), line => clips.get(line)?.blob, title);
+}
+
 export async function exportFilm(stage:HTMLElement | null, scenes:QueueScene[], progress:HTMLProgressElement, status:HTMLOutputElement, stages?:HTMLElement | null):Promise<string>{
     if((!stage && !stages) || !scenes.length) throw new Error('No reviewed illustrated scenes to render.');
     const stageMap = new Map(Array.from(stages?.querySelectorAll<HTMLElement>('.veranda-stage[data-stage-scene]') ?? [])

@@ -127,6 +127,14 @@ browser sends its WebM capture only to the local studio, which encodes
 720×1280 H.264/AAC MP4. This does not send new voice provider requests. This export
 is for one illustrated scene up to 60 seconds, not the full film.
 
+## Download audio without video
+
+After generating all voices, click **Download MP3** in **Cast & Voices** or
+**Export**. The loopback Studio encodes the saved takes in scene order, using
+the existing dialogue timing. No artwork, scene review, video rendering or
+additional voice API requests are needed. FFmpeg with `libmp3lame` must be
+available to the local server. Each project export can be up to 30 minutes.
+
 ## Save, review and full-project rendering
 
 **Local projects** saves the script, assignments, generated audio and review
