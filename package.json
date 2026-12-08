@@ -11,5 +11,8 @@
     "@playwright/test": "1.51.1",
     "tailwindcss": "3.4.17",
     "typescript": "5.7.3"
+  },
+  "dependencies": {
+    "ws": "8.23.1"
   }
 }

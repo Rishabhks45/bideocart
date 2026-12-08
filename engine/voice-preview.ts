@@ -36,12 +36,12 @@ let playing: { line: number; url: string; player: HTMLAudioElement } | undefined
 async function checked(response: Response): Promise<Response> {
     if (response.ok) return response;
     const body = await response.json().catch(() => null);
-    throw new Error(body?.error ?? 'Start the Bideocart local server to use ElevenLabs.');
+    throw new Error(body?.error ?? 'Start the Bideocart local server to use voice providers.');
 }
-export async function testVoiceConnection(): Promise<boolean> {
-    const response = await checked(await fetch('/api/voice/test', {method:'POST'}));
+export async function testVoiceConnection(provider: string = 'elevenlabs'): Promise<boolean> {
+    const response = await checked(await fetch(provider === 'openai' ? '/api/voice/test/openai' : '/api/voice/test', {method:'POST'}));
     const result = await response.json().catch(() => null);
-    if (result?.connected !== true) throw new Error('Start the Bideocart local server to use ElevenLabs.');
+    if (result?.connected !== true) throw new Error('Start the Bideocart local server to use voice providers.');
     return true;
 }
 function stop(): void {
@@ -67,9 +67,9 @@ export async function disposeVoicePreviews(): Promise<void> {
     context = undefined;
 }
 
-export async function generateLine(line: number, voiceId: string, text: string): Promise<void> {
+export async function generateLine(line: number, voiceId: string, text: string, provider: string = 'elevenlabs'): Promise<void> {
     const response = await checked(await fetch('/api/voice/line', {
-        method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({voiceId,text}),
+        method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(provider === 'elevenlabs' ? {voiceId,text} : {voiceId,text,provider}),
     }));
     const blob = await response.blob();
     if (!blob.type.startsWith('audio/') || !blob.size) throw new Error('No audio was returned. Use the Bideocart local server.');

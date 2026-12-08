@@ -44,26 +44,36 @@ In **Add story**, paste a chapter or import a UTF-8 .txt file:
 
 The review shows scenes, speakers and dialogue without replacing the JSON storyboard preview. Narrator aliases map to one off-screen narrator. Review does not generate audio or video.
 
-## ElevenLabs voice previews (local)
+## Voice providers (local)
 
-The API key lives in the local studio server environment, not in the browser.
-Set `ELEVENLABS_API_KEY` in your shell or secret manager; do not commit it.
-With Node 20+ and the SDK, run:
+Run the published application through the local studio server:
 
-    npm ci
-    npm run build
-    npm test
-    dotnet publish src/Bideocart.Web -c Release -o dist
-    node server/local-studio.mjs dist/wwwroot
+```powershell
+npm ci
+npm run build
+dotnet publish src/Bideocart.Web -c Release -o dist
+# Configure ELEVENLABS_API_KEY and/or OPENAI_API_KEY in the server environment.
+node server/local-studio.mjs dist/wwwroot
+```
 
-Open http://127.0.0.1:17848. In **Add story → Review scenes → Cast & Voices**,
-enter a voice ID for each speaker and use **ElevenLabs settings → Test connection**.
-**Generate** and **Regenerate** send that single line to ElevenLabs and can use
-credits. **Play** reuses the generated audio in this tab without a provider request.
-No voice IDs or audio clips persist on reload. This bridge is for loopback use
-only; do not expose it publicly. Timeline audio and lip-sync are separate steps.
+Open `http://127.0.0.1:17848`. In **Cast & Voices**, choose **ElevenLabs**
+or **OpenAI** for each speaker. Enter the ElevenLabs voice ID or pick an
+OpenAI preset, then use the corresponding connection test. Existing projects
+with ElevenLabs voice IDs keep working. Save the project to persist the
+speaker mappings and generated takes in this browser.
 
-Provider API: https://elevenlabs.io/docs/api-reference/text-to-speech/convert
+[OpenAI.fm](https://openai.fm/) is a voice demo, not the service called by
+Studio. The OpenAI provider uses the [official Realtime API](https://developers.openai.com/api/docs/guides/realtime)
+with `gpt-realtime-2.1-mini`. Delivery may differ from the demo. Use a project
+API key with model access and billing enabled; keep it out of source control
+and the browser. The connection test creates a session without sending dialogue
+or requesting audio.
+
+**Generate** and **Regenerate** send just that line to its assigned provider
+and can use API credits. **Play** reuses the local take. Listen to generated
+lines before export, as the model may not always read them exactly as written.
+Disclose that generated voices are AI-generated when sharing the output.
+The local server is designed for loopback only, not public hosting.
 
 ## Audio-driven scene timeline
 
@@ -71,7 +81,7 @@ After generating the lines, select a scene in **Scene timeline**. The actual
 decoded audio lengths determine the clip positions, with a 150 ms gap between
 lines. Narration and character dialogue display on separate tracks. Missing
 clips are marked as pending rather than assigned guessed timings. **Play timeline**
-plays the selected scene locally and does not make more ElevenLabs requests.
+plays the selected scene locally and does not make more voice provider requests.
 This is an audio timeline; the V1 character renderer and export are not driven
 by these clips yet.
 
@@ -90,7 +100,7 @@ With FFmpeg (libx264 and AAC) on PATH, start the loopback studio as above.
 Generate every line for the illustrated Sudha–Chander scene and choose
 **Export scene MP4**. Keep the browser tab visible during the capture. The
 browser sends its WebM capture only to the local studio, which encodes
-720×1280 H.264/AAC MP4. This does not send new ElevenLabs requests. This export
+720×1280 H.264/AAC MP4. This does not send new voice provider requests. This export
 is for one illustrated scene up to 60 seconds, not the full film.
 
 ## Save, review and full-project rendering

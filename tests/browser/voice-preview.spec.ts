@@ -19,7 +19,7 @@ test('maps three voices, plays without recharging, and regenerates only the sele
     await page.goto('/');
     await page.getByRole('button',{name:'Load Hindi example',exact:true}).click();
     await page.getByRole('button',{name:'Cast & Voices',exact:true}).click();
-    await page.getByRole('button',{name:'Test connection'}).click();
+    await page.getByRole('button',{name:'Test ElevenLabs connection'}).click();
     await expect(page.getByText('ElevenLabs connected.',{exact:true})).toBeVisible();
     for(const [i,name] of ['Storyteller','Sudha','Chander'].entries()) {
         const field=page.getByLabel('Voice ID for '+name);
@@ -139,4 +139,51 @@ test('vertical illustrated stage only opens the currently speaking character mou
     await page.getByRole('button',{name:'Stop timeline'}).click();
     await expect(stage).toHaveAttribute('data-active-actor','none');
     await expect(chander).toHaveAttribute('data-open','false');
+});
+
+test('mixes OpenAI and ElevenLabs, and reopens an OpenAI take and voice preset', async ({page})=>{
+    const calls: Array<{voiceId:string, text:string, provider?:string}> = [];
+    const audio = wave();
+    await page.route('**/api/voice/test/openai', route=>route.fulfill({json:{connected:true}}));
+    await page.route('**/api/voice/line', route=>{
+        calls.push(route.request().postDataJSON());
+        return route.fulfill({contentType:'audio/wav',body:audio});
+    });
+    await page.goto('/');
+    await page.getByRole('button',{name:'Load Hindi example',exact:true}).click();
+    const cast = page.getByRole('button',{name:'Cast & Voices',exact:true});
+    const studio = page.getByRole('button',{name:'Studio',exact:true});
+    const projects = page.getByRole('button',{name:'Projects',exact:true});
+    await cast.click();
+    await page.getByRole('button',{name:'Test OpenAI connection'}).click();
+    await expect(page.getByText('OpenAI connected.',{exact:true})).toBeVisible();
+    const narrator = page.getByLabel('Voice ID for Storyteller');
+    await narrator.fill('existing-narrator'); await narrator.blur();
+    await page.getByLabel('Voice provider for Sudha').selectOption('openai');
+    await page.getByLabel('OpenAI voice for Sudha').selectOption('coral');
+    await studio.click();
+    for (const line of [2,3]) {
+        await page.getByRole('button',{name:'Generate line '+line,exact:true}).click();
+        await expect(page.getByText('Line '+line+' is ready to play.',{exact:true})).toBeVisible();
+    }
+    expect(calls[0]).toMatchObject({voiceId:'existing-narrator'});
+    expect(calls[0].provider).toBeUndefined();
+    expect(calls[1]).toMatchObject({provider:'openai',voiceId:'coral'});
+    expect(calls[1].text).toContain('चंदर');
+    await projects.click();
+    await page.getByLabel('Project name',{exact:true}).fill('Mixed voices');
+    await page.getByRole('button',{name:'Save project',exact:true}).click();
+    await expect(page.getByLabel('Saved project',{exact:true}).locator('option').filter({hasText:'Mixed voices'})).toHaveCount(1);
+    await page.reload();
+    await projects.click();
+    await page.getByLabel('Saved project',{exact:true}).selectOption('Mixed voices');
+    await page.getByRole('button',{name:'Open project',exact:true}).click();
+    await expect(page.getByRole('button',{name:'Play line 3',exact:true})).toBeEnabled();
+    await cast.click();
+    await expect(page.getByLabel('Voice provider for Sudha')).toHaveValue('openai');
+    await expect(page.getByLabel('OpenAI voice for Sudha')).toHaveValue('coral');
+    await page.getByLabel('OpenAI voice for Sudha').selectOption('marin');
+    await studio.click();
+    await expect(page.getByRole('button',{name:'Play line 3',exact:true})).toBeDisabled();
+    await expect(page.getByRole('button',{name:'Play line 2',exact:true})).toBeEnabled();
 });

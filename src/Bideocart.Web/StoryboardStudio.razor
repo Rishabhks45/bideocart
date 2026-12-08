@@ -66,7 +66,7 @@
           {
             var speaker = scriptDraft.Speakers.First(s => s.Id == edit.SpeakerId);
             <div class="bc-inspector">
-              <strong>@speaker.Name</strong><span>Voice · @(string.IsNullOrEmpty(SpeakerVoice(speaker)) ? "Not assigned" : "ElevenLabs")</span><span>@(speaker.Role == "narrator" ? "Off-screen narration" : "Lip-sync · " + speaker.Name + " only")</span>
+              <strong>@speaker.Name</strong><span>Voice · @(string.IsNullOrEmpty(SpeakerVoice(speaker)) ? "Not assigned" : ProviderName(SpeakerProvider(speaker)))</span><span>@(speaker.Role == "narrator" ? "Off-screen narration" : "Lip-sync · " + speaker.Name + " only")</span>
               <button type="button" class="bc-quiet" disabled="@voiceBusy" @onclick="() => BeginLineEdit(edit)">Edit line</button>
             </div>
             @if (lineEditOpen)
@@ -179,14 +179,36 @@
         @if (scriptDraft is not null)
         {
           @foreach (var speaker in scriptDraft.Speakers) {
-            <label>@speaker.Name · @(speaker.Role == "narrator" ? "Off-screen narrator" : "Character")<input autocomplete="off" spellcheck="false" aria-label="@("Voice ID for " + speaker.Name)" value="@SpeakerVoice(speaker)" maxlength="80" @onchange="e => SetSpeakerVoice(speaker, e)" /></label>
+            <div class="bc-speaker-voice" @key="speaker.Id">
+              <strong>@speaker.Name · @(speaker.Role == "narrator" ? "Off-screen narrator" : "Character")</strong>
+              <label>Provider<select aria-label="@("Voice provider for " + speaker.Name)" value="@SpeakerProvider(speaker)" @onchange="e => ChangeSpeakerProvider(speaker, e)">
+                <option value="elevenlabs">ElevenLabs</option>
+                <option value="openai">OpenAI</option>
+              </select></label>
+              @if (SpeakerProvider(speaker) == "openai")
+              {
+                <label>Voice<select aria-label="@("OpenAI voice for " + speaker.Name)" value="@SpeakerVoice(speaker)" @onchange="e => ChangeSpeakerVoice(speaker, e)">
+                  @foreach (var voice in OpenAIVoices) { <option value="@voice">@voice</option> }
+                </select></label>
+              }
+              else
+              {
+                <label>Voice ID<input autocomplete="off" spellcheck="false" aria-label="@("Voice ID for " + speaker.Name)" value="@SpeakerVoice(speaker)" maxlength="80" @onchange="e => ChangeSpeakerVoice(speaker, e)" /></label>
+              }
+            </div>
           }
         }
         else { <p>Load a script to assign voices.</p> }
       </fieldset>
       <div class="bc-form-card">
-        <h2>ElevenLabs settings</h2><p>Set <code>ELEVENLABS_API_KEY</code> on the local studio server. The editor never stores the API key.</p>
-        <button type="button" disabled="@voiceBusy" @onclick="TestVoice">Test connection</button>
+        <h2>Voice providers</h2>
+        <p>Set the API key for each provider you use on the local server, then restart it. Keys are never stored in the editor.</p>
+        <p>ElevenLabs: <code>ELEVENLABS_API_KEY</code></p>
+        <button type="button" disabled="@voiceBusy" @onclick='() => TestVoice("elevenlabs")'>Test ElevenLabs connection</button>
+        <p>OpenAI: <code>OPENAI_API_KEY</code></p>
+        <button type="button" disabled="@voiceBusy" @onclick='() => TestVoice("openai")'>Test OpenAI connection</button>
+        <p><a href="https://openai.fm/" target="_blank" rel="noopener noreferrer">Preview voices on OpenAI.fm</a>. The demo and the Studio use different models, so delivery can differ.</p>
+        <p>Voices generated in Studio are AI-generated. Review dialogue before export and disclose generated voices when sharing.</p>
       </div>
     </div>
   </section>
@@ -606,13 +628,32 @@
     }
 
     private static string SpeakerKey(ScriptSpeaker speaker) => speaker.Role == "narrator" ? "#narrator" : speaker.Name;
-    private string SpeakerVoice(ScriptSpeaker speaker) => voiceIds.GetValueOrDefault(SpeakerKey(speaker), "");
-    private async Task SetSpeakerVoice(ScriptSpeaker speaker, ChangeEventArgs args)
+    private static readonly string[] OpenAIVoices = ["marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"];
+    private string VoiceAssignment(ScriptSpeaker speaker) => voiceIds.GetValueOrDefault(SpeakerKey(speaker), "");
+    private string SpeakerProvider(ScriptSpeaker speaker) => VoiceAssignment(speaker).StartsWith("openai:", StringComparison.Ordinal) ? "openai" : "elevenlabs";
+    private string SpeakerVoice(ScriptSpeaker speaker) => SpeakerProvider(speaker) == "openai" ? VoiceAssignment(speaker)[7..] : VoiceAssignment(speaker);
+    private static string ProviderName(string provider) => provider == "openai" ? "OpenAI" : "ElevenLabs";
+
+    private Task ChangeSpeakerProvider(ScriptSpeaker speaker, ChangeEventArgs args)
     {
-        if (voiceBusy) return;
+        var provider = args.Value?.ToString();
+        if (provider == SpeakerProvider(speaker)) return Task.CompletedTask;
+        return SetSpeakerVoice(speaker, provider == "openai" ? "openai:marin" : "");
+    }
+
+    private Task ChangeSpeakerVoice(ScriptSpeaker speaker, ChangeEventArgs args)
+    {
         var voice = args.Value?.ToString()?.Trim() ?? "";
-        if (voice == SpeakerVoice(speaker)) return;
-        voiceIds[SpeakerKey(speaker)] = voice;
+        if (SpeakerProvider(speaker) == "openai")
+            return OpenAIVoices.Contains(voice) ? SetSpeakerVoice(speaker, "openai:" + voice) : Task.CompletedTask;
+        if (voice.StartsWith("openai:", StringComparison.Ordinal)) return Task.CompletedTask;
+        return SetSpeakerVoice(speaker, voice);
+    }
+
+    private async Task SetSpeakerVoice(ScriptSpeaker speaker, string assignment)
+    {
+        if (voiceBusy || assignment == VoiceAssignment(speaker)) return;
+        voiceIds[SpeakerKey(speaker)] = assignment;
         var affected = scriptDraft?.Scenes.SelectMany(s => s.Cues).Where(c => c.SpeakerId == speaker.Id).Select(c => c.SourceLine).ToArray() ?? [];
         foreach (var line in affected) readyLines.Remove(line);
         foreach (var scene in scriptDraft?.Scenes ?? [])
@@ -622,13 +663,13 @@
         await RefreshTimeline();
     }
 
-    private async Task TestVoice()
+    private async Task TestVoice(string provider)
     {
         if (voicePreview is null || voiceBusy) return;
         voiceBusy = true; voiceStatus = null; voiceError = null;
         try
         {
-            if (await voicePreview.InvokeAsync<bool>("testVoiceConnection")) voiceStatus = "ElevenLabs connected.";
+            if (await voicePreview.InvokeAsync<bool>("testVoiceConnection", provider)) voiceStatus = ProviderName(provider) + " connected.";
         }
         catch (JSException ex) { voiceError = FirstLine(ex.Message); }
         finally { voiceBusy = false; }
@@ -640,7 +681,7 @@
         voiceBusy = true; voiceStatus = "Generating line " + cue.SourceLine + "…"; voiceError = null;
         try
         {
-            await voicePreview.InvokeVoidAsync("generateLine", cue.SourceLine, SpeakerVoice(speaker), cue.Text);
+            await voicePreview.InvokeVoidAsync("generateLine", cue.SourceLine, SpeakerVoice(speaker), cue.Text, SpeakerProvider(speaker));
             if (selectedVoiceLine == cue.SourceLine) { voicePreviewLabel = null; selectedVoiceLine = null; }
             readyLines.Add(cue.SourceLine);
             var editedScene = scriptDraft?.Scenes.FirstOrDefault(s => s.Cues.Any(c => c.SourceLine == cue.SourceLine));
