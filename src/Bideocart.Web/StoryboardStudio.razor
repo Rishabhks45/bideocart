@@ -723,8 +723,33 @@
             voiceSettings = await voicePreview.InvokeAsync<VoiceSettings>("updateVoiceSettings",
                 provider, action, action == "save" ? KeyDraft(provider) : null);
             SetKeyDraft(provider,"");
-            if (provider == "elevenlabs") { catalogRequested = false; elevenVoices.Clear(); }
-            voiceStatus = ProviderName(provider) + (action == "save" ? " key saved. Use Test connection to verify it." : " saved key removed.");
+            var savedStatus = ProviderName(provider) + (action == "save" ? " key saved." : " saved key removed.");
+            voiceStatus = savedStatus;
+            if (provider != "elevenlabs")
+            {
+                if (action == "save") voiceStatus += " Use Test connection to verify it.";
+                return;
+            }
+
+            // Do not show the old account's catalogue after credentials change.
+            catalogRequested = false;
+            elevenVoices.Clear();
+            if (voiceSettings.Providers.GetValueOrDefault("elevenlabs") != true) return;
+            voiceStatus = savedStatus + " Loading ElevenLabs voices…";
+            await InvokeAsync(StateHasChanged);
+            try
+            {
+                await LoadVoiceCatalogCore();
+                voiceStatus = savedStatus + (elevenVoices.Count == 0
+                    ? " No voices are available on this ElevenLabs account."
+                    : $" Loaded {elevenVoices.Count} voices. Choose a voice for each speaker.");
+            }
+            catch (JSException ex)
+            {
+                voiceStatus = savedStatus;
+                voiceError = "Could not load the ElevenLabs voice list. " + FirstLine(ex.Message) +
+                    " Check that the key can read Voices, then use Refresh ElevenLabs voices.";
+            }
         }
         catch(JSException ex) { voiceError = FirstLine(ex.Message); }
         finally { voiceBusy = false; }

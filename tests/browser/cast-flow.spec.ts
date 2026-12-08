@@ -105,3 +105,56 @@ test('exports different actor layouts and a narrator-only scene as one vertical 
   expect(movie.streams.find((stream:{codec_type:string})=>stream.codec_type==='audio')).toMatchObject({codec_name:'aac'});
   expect(Number(movie.format.duration)).toBeGreaterThan(1);
 });
+
+test('saving an ElevenLabs key loads the dropdown without a second action and keeps existing assignments', async({page})=>{
+  let reads=0, saves=0;
+  await page.route('**/api/voice/status',route=>route.fulfill({json:{
+    providers:{elevenlabs:false,openai:false},saved:{elevenlabs:false,openai:false},
+  }}));
+  await page.route('**/api/voice/settings',route=>{
+    expect(route.request().postDataJSON()).toMatchObject({provider:'elevenlabs',action:'save'});
+    saves++;
+    return route.fulfill({json:{providers:{elevenlabs:true,openai:false},saved:{elevenlabs:true,openai:false}}});
+  });
+  await page.route('**/api/voice/catalog',route=>{
+    expect(saves).toBe(1);
+    reads++;
+    return route.fulfill({json:{voices:[
+      {voiceId:'chosen-sudha',name:'Chosen Sudha',gender:'female'},
+      {voiceId:'cast-chander',name:'Chander voice',gender:'male'},
+      {voiceId:'cast-narrator',name:'Narrator voice'},
+    ]}});
+  });
+  await page.goto('/');
+  await page.getByRole('button',{name:'Load Hindi example',exact:true}).click();
+  await page.getByRole('button',{name:'Cast & Voices',exact:true}).click();
+  const assigned=page.getByLabel('Voice ID for Sudha');
+  await assigned.fill('chosen-sudha');
+  await assigned.blur();
+  const key=page.getByLabel('ElevenLabs API key',{exact:true});
+  await key.fill('fixture-eleven-key');
+  expect(reads).toBe(0);
+  await page.getByRole('button',{name:'Save ElevenLabs key',exact:true}).click();
+  await expect(page.getByLabel('ElevenLabs voice for Sudha')).toHaveValue('chosen-sudha');
+  await expect(page.getByLabel('ElevenLabs voice for Chander')).toHaveValue('cast-chander');
+  await expect(page.getByLabel('ElevenLabs voice for Storyteller')).toHaveValue('cast-narrator');
+  await expect(key).toHaveValue('');
+  expect(reads).toBe(1);
+});
+
+test('a refused voice catalogue leaves the key saved and explains how to retry', async({page})=>{
+  await page.route('**/api/voice/status',route=>route.fulfill({json:{
+    providers:{elevenlabs:false,openai:false},saved:{elevenlabs:false,openai:false},
+  }}));
+  await page.route('**/api/voice/settings',route=>route.fulfill({json:{
+    providers:{elevenlabs:true,openai:false},saved:{elevenlabs:true,openai:false},
+  }}));
+  await page.route('**/api/voice/catalog',route=>route.fulfill({status:403,json:{error:'Catalogue permission denied.'}}));
+  await page.goto('/');
+  await page.getByRole('button',{name:'Cast & Voices',exact:true}).click();
+  await page.getByLabel('ElevenLabs API key',{exact:true}).fill('fixture-eleven-key');
+  await page.getByRole('button',{name:'Save ElevenLabs key',exact:true}).click();
+  await expect(page.getByText('ElevenLabs key saved.',{exact:true})).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('Catalogue permission denied.');
+  await expect(page.getByRole('button',{name:'Refresh ElevenLabs voices'})).toBeEnabled();
+});

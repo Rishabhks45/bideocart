@@ -69,7 +69,8 @@ node server/local-studio.mjs dist/wwwroot
 
 Open `http://127.0.0.1:17848`. In **Cast & Voices**, choose **ElevenLabs**
 or **OpenAI** for each speaker. The ElevenLabs account catalogue fills the
-dropdown and suggests distinct voices when available; you can change any
+dropdown automatically when you save the key and suggests distinct voices
+when available; you can change any
 assignment. Enter a voice ID manually if the key does not have catalogue
 permission, or pick an
 OpenAI preset. Enter the API key under **Voice providers**, click **Save**
