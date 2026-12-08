@@ -1,0 +1,63 @@
+import { expect, test } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+
+function wave() {
+    const rate=8000, count=rate*.75;
+    const b=Buffer.alloc(44+count*2);
+    b.write('RIFF'); b.writeUInt32LE(b.length-8,4); b.write('WAVEfmt ',8);
+    b.writeUInt32LE(16,16); b.writeUInt16LE(1,20); b.writeUInt16LE(1,22);
+    b.writeUInt32LE(rate,24); b.writeUInt32LE(rate*2,28);
+    b.writeUInt16LE(2,32); b.writeUInt16LE(16,34); b.write('data',36); b.writeUInt32LE(count*2,40);
+    for(let i=0;i<count;i++) b.writeInt16LE(Math.round(3500*Math.sin(i*2*Math.PI*325/rate)),44+i*2);
+    return b;
+}
+test('saved clips and reviews reopen, then a full project joins two real scene renders', async ({page},info)=>{
+    test.setTimeout(75_000);
+    const origin=process.env.BIDEOCART_EXPORT_TEST_ORIGIN;
+    test.skip(!origin,'Run against the published loopback studio and FFmpeg.');
+    const audio=wave(); let voiceCalls=0;
+    await page.route('**/api/voice/line', route=>{voiceCalls++;return route.fulfill({contentType:'audio/wav',body:audio});});
+    await page.goto(origin!);
+    await page.getByRole('button',{name:'Next: Story'}).click();
+    await page.getByLabel('Paste your script').fill('# Scene 1: Veranda\nStoryteller: पहली शाम।\nSudha: एक बात।\n# Scene 2: A later conversation\nChander: हाँ, बोलो।');
+    await page.getByRole('button',{name:'Review scenes'}).click();
+    for(const name of ['Storyteller','Sudha','Chander']){
+        const field=page.getByLabel('Voice ID for '+name);await field.fill('voice-'+name);await field.blur();
+    }
+    await page.getByText('Veranda (2 lines)',{exact:true}).click();
+    await page.getByText('A later conversation (1 lines)',{exact:true}).click();
+    for(const line of [2,3,5]) {
+        await page.getByRole('button',{name:'Generate line '+line,exact:true}).click();
+        await expect(page.getByText('Line '+line+' is ready to play.',{exact:true})).toBeVisible();
+    }
+    const render=page.getByRole('button',{name:'Render full project'});
+    await expect(render).toBeDisabled();
+    await page.getByRole('button',{name:'Mark scene reviewed'}).click();
+    await page.getByLabel('Scene',{exact:true}).selectOption('scene-2');
+    await page.getByRole('button',{name:'Mark scene reviewed'}).click();
+    await expect(render).toBeEnabled();
+    await page.getByLabel('Project name').fill('Saved veranda');
+    await page.getByRole('button',{name:'Save project'}).click();
+    await expect(page.getByText('Saved “Saved veranda” in this browser.')).toBeVisible();
+    await page.reload();
+    await page.getByRole('button',{name:'Next: Story'}).click();
+    await page.getByLabel('Saved project',{exact:true}).selectOption('Saved veranda');
+    await page.getByRole('button',{name:'Open project'}).click();
+    await expect(page.getByText('Opened “Saved veranda”.')).toBeVisible();
+    await expect(page.getByLabel('Voice ID for Sudha')).toHaveValue('voice-Sudha');
+    await expect(page.getByRole('region',{name:'Render queue'}).getByText('Reviewed',{exact:false})).toHaveCount(2);
+    await expect(render).toBeEnabled();
+    await render.click();
+    const link=page.getByRole('link',{name:'Download full MP4'});
+    await expect(link).toBeVisible({timeout:45000});
+    const promised=page.waitForEvent('download');
+    await link.click();const downloaded=await promised;
+    const path=info.outputPath('bideocart-two-scenes.mp4');await downloaded.saveAs(path);
+    const out=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-show_format','-of','json',path],{encoding:'utf8'}));
+    expect(out.streams.find((s:{codec_type:string})=>s.codec_type==='video').width).toBe(720);
+    expect(out.streams.find((s:{codec_type:string})=>s.codec_type==='audio').codec_name).toBe('aac');
+    expect(Number(out.format.duration)).toBeGreaterThan(2.35);
+    expect(voiceCalls).toBe(3);
+    await page.getByRole('button',{name:'Clear completed job'}).click();
+    await expect(link).toHaveCount(0);
+});

@@ -5,6 +5,7 @@ import { resolve, extname, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createVoiceService } from './voice.mjs';
 import { encodeSceneMp4, readWebm } from './scene-mp4.mjs';
+import { createRender, renderStatus, appendScene, finishRender, cancelRender, downloadRender } from './render-jobs.mjs';
 
 const port = Number(process.env.BIDEOCART_PORT ?? 17848);
 const address = '127.0.0.1';
@@ -34,7 +35,20 @@ createServer(async (req,res) => {
     if (pathname.startsWith('/api/')) {
       if (req.headers.origin && req.headers.origin !== origin) return sendJson(res,403,{error:'Only the local studio can call this API.'});
       if (pathname === '/api/voice/status' && req.method === 'GET') return sendJson(res,200,{configured:service.configured});
+      const job = /^\/api\/render\/jobs\/([a-f0-9-]{36})(?:\/(scene|finish|cancel|download)(?:\/(\d{1,2}))?)?$/.exec(pathname);
+      if (job && req.method === 'GET') {
+        if (job[2] === 'download') {
+          const out=await downloadRender(job[1]);
+          res.writeHead(200,{'content-type':'video/mp4','content-disposition':'attachment; filename="bideocart-film-9x16.mp4"','content-length':out.size,'cache-control':'no-store'});
+          await pipeline(createReadStream(out.file),res); return;
+        }
+        if (!job[2]) return sendJson(res,200,renderStatus(job[1]));
+      }
       if (req.method !== 'POST' || req.headers.origin !== origin) return sendJson(res,403,{error:'Use the local studio for voice requests.'});
+      if (pathname === '/api/render/jobs') return sendJson(res,201,await createRender((await json(req)).scenes));
+      if (job?.[2] === 'scene' && job[3] !== undefined) return sendJson(res,200,await appendScene(job[1],Number(job[3]),req));
+      if (job?.[2] === 'finish' && job[3] === undefined) return sendJson(res,200,await finishRender(job[1]));
+      if (job?.[2] === 'cancel' && job[3] === undefined) { await cancelRender(job[1]); return sendJson(res,200,{cancelled:true}); }
       if (pathname === '/api/render/scene-mp4') {
         if (encoding) return sendJson(res,429,{error:'Another scene is encoding.'});
         encoding = true;

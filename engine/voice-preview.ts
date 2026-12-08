@@ -1,3 +1,6 @@
+import { listStoredProjects, openStoredProject, saveStoredProject } from './project-store.js';
+import type { ProjectMeta } from './project-store.js';
+export { listStoredProjects };
 import { convertAndDownload, recordVeranda } from './veranda-export.js';
 import { actorFor, drawMouths, mouthAmount } from './veranda-actors.js';
 import { planTimeline } from './dialogue-timeline.js';
@@ -173,4 +176,74 @@ export async function exportVerandaScene(stage:HTMLElement, lines:LineInput[]):P
         buffers.push(await ctx.decodeAudioData(await take.blob.arrayBuffer()));
     }
     return convertAndDownload(await recordVeranda(ctx,stage,plan,buffers));
+}
+
+export async function saveProject(metadata: ProjectMeta): Promise<void> {
+    const takes=[...clips].map(([line,clip])=>({line,...clip}));
+    await saveStoredProject(metadata,takes);
+}
+export async function openProject(name:string):Promise<ProjectMeta & { ready:number[] }> {
+    const result=await openStoredProject(name);
+    clearVoicePreviews();
+    const ready:number[]=[];
+    for (const {line,blob,duration} of result.clips) {
+        if (!Number.isInteger(line) || line<1 || !(blob instanceof Blob) || !blob.size || !Number.isFinite(duration) || duration<=0 || totalBytes+blob.size>maxBytes) continue;
+        clips.set(line,{blob,duration});totalBytes+=blob.size;ready.push(line);
+    }
+    return {...result.metadata,ready};
+}
+
+interface QueueScene { id:string; title:string; lines:LineInput[] }
+interface QueueResult { id:string; total:number; done:number; state:string }
+async function jobCall(path:string,body?:Blob|string):Promise<QueueResult> {
+    const headers = typeof body==='string'? {'content-type':'application/json'} : body instanceof Blob ? {'content-type':'video/webm'} : undefined;
+    const response = await checked(await fetch('/api/render/jobs'+path,{
+        method:'POST',body,headers,signal:AbortSignal.timeout(105_000),
+    }));
+    return response.json();
+}
+export async function exportFilm(stage:HTMLElement, scenes:QueueScene[], progress:HTMLProgressElement, status:HTMLOutputElement):Promise<string>{
+    if(!stage || !scenes.length) throw new Error('No reviewed illustrated scenes to render.');
+    if(scenes.some(s=>!s.lines.some(l=>actorFor(l.speaker,l.lane)) || s.lines.some(l=>l.lane==='character'&&!actorFor(l.speaker,l.lane))))
+        throw new Error('The veranda renderer only supports Sudha, Chander and off-screen narration.');
+    const plans=scenes.map(s=>getSceneTimeline(s.lines));
+    if(plans.some(p=>p.duration===null || p.duration>60)) throw new Error('All scenes need complete audio and must be at most one minute each.');
+    stopTimeline();stop();
+    const ctx=getContext();
+    await ctx.resume();
+    const j=await jobCall('',JSON.stringify({scenes:scenes.length}));
+    const path='/'+j.id;
+    progress.max=scenes.length;
+    progress.value=0;
+    try {
+        for (const [i,scene] of scenes.entries()){
+            status.textContent='Rendering '+(i+1)+' of '+scenes.length+': '+scene.title;
+            const buffers:AudioBuffer[]=[];
+            for(const cue of plans[i].cues) {
+                const line=clips.get(cue.line);
+                if(!line) throw new Error('A scene audio take is missing.');
+                buffers.push(await ctx.decodeAudioData(await line.blob.arrayBuffer()));
+            }
+            const webm=await recordVeranda(ctx,stage,plans[i],buffers);
+            await jobCall(path+'/scene/'+i,webm);
+            progress.value=i+1;
+        }
+        status.textContent='Joining scenes into one MP4…';
+        const done=await jobCall(path+'/finish');
+        if(done.state!=='complete')throw new Error('The film was not finished by the local encoder.');
+        status.textContent='Render complete.';
+        return '/api/render/jobs'+path+'/download';
+    } catch(e) {
+        status.textContent='Render failed.';
+        try{await jobCall(path+'/cancel');}catch{/* Server cleanup expires unclaimed jobs. */}
+        throw e;
+    }
+}
+
+export async function clearFilm(link:string, progress:HTMLProgressElement, status:HTMLOutputElement):Promise<void> {
+    const match=/^\/api\/render\/jobs\/([a-f0-9-]{36})\/download$/.exec(link);
+    if(!match)throw new Error('The local render link is invalid.');
+    await jobCall('/'+match[1]+'/cancel');
+    progress.value=0;
+    status.textContent='';
 }

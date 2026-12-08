@@ -55,6 +55,23 @@
       </div>
       <div class="myth-pane" hidden="@(step != 1)">
         <h3>Load your story</h3>
+        <section class="myth-cast" aria-label="Local projects">
+          <h4>Local projects</h4>
+          <p class="myth-muted">Save the script, voice assignments, audio takes and reviewed scenes in this browser.</p>
+          <label for="project-name">Project name</label>
+          <input id="project-name" maxlength="100" @bind="projectName" @bind:event="oninput" disabled="@voiceBusy" />
+          <div class="myth-actions">
+            <button type="button" disabled="@(voiceBusy || scriptDraft is null || string.IsNullOrWhiteSpace(projectName))" @onclick="SaveProject">Save project</button>
+            <label for="saved-project">Saved project</label>
+            <select id="saved-project" @bind="selectedProject" disabled="@voiceBusy">
+              <option value="">Select a project</option>
+              @foreach (var name in projectNames) { <option value="@name">@name</option> }
+            </select>
+            <button type="button" disabled="@(voiceBusy || string.IsNullOrEmpty(selectedProject))" @onclick="OpenProject">Open project</button>
+          </div>
+          @if (projectStatus is not null) { <p role="status">@projectStatus</p> }
+          @if (projectError is not null) { <p role="alert" class="myth-error">@projectError</p> }
+        </section>
         <p>Paste or import a dialogue script to review scenes and speakers, or load an existing storyboard JSON for the animation preview.</p>
         <div class="myth-actions">
           <button type="button" @onclick="CopyPrompt" disabled="@(!ready || busy)">Copy script prompt</button>
@@ -153,6 +170,17 @@
                 <button type="button" @onclick="StopSceneTimeline">Stop timeline</button>
               </div>
               <progress aria-label="Timeline playback progress" @ref="sceneProgress" value="0" max="1"></progress>
+              <div class="myth-actions">
+                @if (timelineSceneId is not null && reviewedScenes.Contains(timelineSceneId))
+                {
+                  <span>Scene reviewed</span>
+                  <button type="button" disabled="@voiceBusy" @onclick="UnreviewScene">Reopen review</button>
+                }
+                else
+                {
+                  <button type="button" disabled="@(voiceBusy || !HasVerandaCast || sceneTimeline?.Duration is null or > 60)" @onclick="ReviewScene">Mark scene reviewed</button>
+                }
+              </div>
               @if (HasVerandaCast)
               {
                 <section aria-label="Veranda character preview" class="myth-veranda">
@@ -162,6 +190,27 @@
                   <p class="myth-muted">Illustrated cast for Sudha and Chander. Play the timeline to preview speaker-only mouth motion.</p>
                 </section>
               }
+            </section>
+            <section class="myth-timeline" aria-label="Render queue">
+              <h4>Render queue</h4>
+              <p class="myth-muted">Review every scene before export. This build supports the same illustrated veranda with Sudha, Chander and narration. Keep the tab open during rendering.</p>
+              <ul class="myth-warnings">
+                @foreach (var scene in scriptDraft.Scenes)
+                {
+                  <li>@scene.Title · @(reviewedScenes.Contains(scene.Id) ? "Reviewed" : IsSupported(scene) ? "Needs review" : "Illustration unavailable")</li>
+                }
+              </ul>
+              <div class="myth-actions">
+                <button type="button" disabled="@(voiceBusy || !CanRenderFilm || filmLink is not null)" @onclick="RenderFilm">Render full project</button>
+                @if (filmLink is not null)
+                {
+                  <a href="@filmLink" download>Download full MP4</a>
+                  <button type="button" disabled="@voiceBusy" @onclick="ClearFilm">Clear completed job</button>
+                }
+              </div>
+              <progress aria-label="Render progress" @ref="renderProgress" max="@(scriptDraft.Scenes.Count)" value="0"></progress>
+              <output aria-live="polite" @ref="renderStatus"></output>
+              @if (renderError is not null) { <p role="alert" class="myth-error">@renderError</p> }
             </section>
           }
           <audio controls preload="none" @ref="lineAudio" hidden="@(voicePreviewLabel is null)"></audio>
@@ -227,10 +276,117 @@
     private VerandaStage? verandaStage;
     private static readonly string[] SudhaNames = ["Sudha", "सुधा"];
     private static readonly string[] ChanderNames = ["Chander", "Chandar", "Chandra", "चंदर", "चन्दर", "चंद्र"];
-    private bool HasVerandaCast =>
-        sceneTimeline?.Cues.Any(c => c.Lane == "character" && SudhaNames.Contains(c.Speaker, StringComparer.OrdinalIgnoreCase)) == true &&
-        sceneTimeline?.Cues.Any(c => c.Lane == "character" && ChanderNames.Contains(c.Speaker, StringComparer.OrdinalIgnoreCase)) == true;
+    private bool HasVerandaCast => scriptDraft?.Scenes.FirstOrDefault(s => s.Id == timelineSceneId) is ScriptScene scene && IsSupported(scene);
     private string? timelineSceneId;
+    private string projectName = "";
+    private string selectedProject = "";
+    private string? projectStatus;
+    private string? projectError;
+    private List<string> projectNames = [];
+    private readonly HashSet<string> reviewedScenes = new(StringComparer.Ordinal);
+    private ElementReference renderProgress;
+    private ElementReference renderStatus;
+    private string? filmLink;
+    private string? renderError;
+    private sealed record ProjectData(string Name,string Script,Dictionary<string,string> Voices,List<string> Reviewed,List<int>? Ready = null);
+    private sealed record QueueScene(string Id,string Title,TimelineInput[] Lines);
+
+    private bool IsSupported(ScriptScene scene)
+    {
+        var cast = TimelineInputs(scene);
+        return cast.Any(c => c.Lane == "character") &&
+            cast.Where(c => c.Lane == "character").All(c =>
+                SudhaNames.Contains(c.Speaker,StringComparer.OrdinalIgnoreCase) || ChanderNames.Contains(c.Speaker,StringComparer.OrdinalIgnoreCase));
+    }
+
+    private bool CanRenderFilm => scriptDraft is not null && HasVerandaCast &&
+        scriptDraft.Scenes.All(s => IsSupported(s) && reviewedScenes.Contains(s.Id) && s.Cues.All(c => readyLines.Contains(c.SourceLine)));
+
+    private void ReviewScene()
+    {
+        if (timelineSceneId is not null && HasVerandaCast && sceneTimeline?.Duration is double duration && duration <= 60)
+            reviewedScenes.Add(timelineSceneId);
+    }
+    private void UnreviewScene()
+    {
+        if (timelineSceneId is not null) reviewedScenes.Remove(timelineSceneId);
+    }
+
+    private async Task ReadProjectNames()
+    {
+        if (voicePreview is not null) projectNames = await voicePreview.InvokeAsync<List<string>>("listStoredProjects");
+    }
+
+    private async Task SaveProject()
+    {
+        if (voicePreview is null || voiceBusy || scriptDraft is null || string.IsNullOrWhiteSpace(projectName)) return;
+        voiceBusy = true; projectError = null; projectStatus = null;
+        try
+        {
+            var name = projectName.Trim();
+            await voicePreview.InvokeVoidAsync("saveProject",new ProjectData(name,dialogueScript,voiceIds,[..reviewedScenes]));
+            await ReadProjectNames();
+            selectedProject = name;
+            projectStatus = "Saved “" + name + "” in this browser.";
+        }
+        catch (JSException ex) { projectError = FirstLine(ex.Message); }
+        finally { voiceBusy = false; }
+    }
+
+    private async Task OpenProject()
+    {
+        if (voicePreview is null || voiceBusy || string.IsNullOrWhiteSpace(selectedProject)) return;
+        voiceBusy = true; projectStatus = null; projectError = null;
+        try
+        {
+            var saved=await voicePreview.InvokeAsync<ProjectData>("openProject",selectedProject);
+            dialogueScript=saved.Script;
+            projectName=saved.Name;
+            voiceIds.Clear();
+            foreach(var pair in saved.Voices) voiceIds[pair.Key]=pair.Value;
+            reviewedScenes.Clear();
+            foreach(var id in saved.Reviewed) reviewedScenes.Add(id);
+            readyLines.Clear();
+            foreach(var line in saved.Ready ?? []) readyLines.Add(line);
+            voicePreviewLabel = null; selectedVoiceLine = null; voiceStatus = null; voiceError = null;
+            if (intake is null) return;
+            scriptDraft = await intake.InvokeAsync<ScriptDraft>("reviewScript",dialogueScript);
+            timelineSceneId = scriptDraft.Scenes.First().Id;
+            await RefreshTimeline();
+            projectStatus = "Opened “" + saved.Name + "”.";
+        }
+        catch (JSException ex) { projectError = FirstLine(ex.Message); }
+        finally { voiceBusy = false; }
+    }
+
+    private async Task RenderFilm()
+    {
+        if (voicePreview is null || scriptDraft is null || verandaStage is null || voiceBusy || !CanRenderFilm) return;
+        voiceBusy=true;renderError=null;
+        try
+        {
+            var jobs=scriptDraft.Scenes.Select(s=>new QueueScene(s.Id,s.Title,TimelineInputs(s))).ToArray();
+            using var limit = new CancellationTokenSource(TimeSpan.FromHours(2));
+            filmLink = await voicePreview.InvokeAsync<string>("exportFilm",limit.Token,verandaStage.Root,jobs,renderProgress,renderStatus);
+        }
+        catch(JSException ex) {renderError=FirstLine(ex.Message);}
+        catch(OperationCanceledException) {renderError="The render did not finish within two hours.";}
+        finally{voiceBusy=false;}
+    }
+
+    private async Task ClearFilm()
+    {
+        if (voicePreview is null || filmLink is null || voiceBusy) return;
+        voiceBusy = true; renderError = null;
+        try
+        {
+            await voicePreview.InvokeVoidAsync("clearFilm",filmLink,renderProgress,renderStatus);
+            filmLink = null;
+        }
+        catch(JSException ex){renderError=FirstLine(ex.Message);}
+        finally{voiceBusy=false;}
+    }
+
     private SceneTimeline? sceneTimeline;
     private sealed record TimelineInput(int Line, string Lane, string Speaker);
     private sealed record SceneTimeline(List<TimelineCue> Cues, double? Duration, int PendingCount);
@@ -241,9 +397,9 @@
     private static string ClipStyle(TimelineCue cue, double total) =>
         $"left:{Num((cue.Start ?? 0) / total * 100)}%;width:{Num((cue.Duration ?? 0) / total * 100)}%";
 
-    private TimelineInput[] TimelineInputs()
+    private TimelineInput[] TimelineInputs(ScriptScene? scene = null)
     {
-        var scene = scriptDraft?.Scenes.FirstOrDefault(s => s.Id == timelineSceneId);
+        scene ??= scriptDraft?.Scenes.FirstOrDefault(s => s.Id == timelineSceneId);
         if (scriptDraft is null || scene is null) return [];
         var cast = scriptDraft.Speakers.ToDictionary(s => s.Id);
         return scene.Cues.Select(c => new TimelineInput(c.SourceLine, cast[c.SpeakerId].Role, cast[c.SpeakerId].Name)).ToArray();
@@ -353,6 +509,7 @@
             intake = await JS.InvokeAsync<IJSObjectReference>("import", "./js/script-intake.js");
             voicePreview = await JS.InvokeAsync<IJSObjectReference>("import", "./js/voice-preview.js");
             ready = true;
+            try { await ReadProjectNames(); } catch(JSException ex) { projectError=FirstLine(ex.Message); }
         }
         catch (JSException) { error = "The storyboard engine did not start. Reload the page after building the client assets."; }
         await InvokeAsync(StateHasChanged);
@@ -368,6 +525,8 @@
         voiceIds[SpeakerKey(speaker)] = voice;
         var affected = scriptDraft?.Scenes.SelectMany(s => s.Cues).Where(c => c.SpeakerId == speaker.Id).Select(c => c.SourceLine).ToArray() ?? [];
         foreach (var line in affected) readyLines.Remove(line);
+        foreach (var scene in scriptDraft?.Scenes ?? [])
+            if (scene.Cues.Any(c => c.SpeakerId == speaker.Id)) reviewedScenes.Remove(scene.Id);
         if (selectedVoiceLine is int selected && affected.Contains(selected)) { voicePreviewLabel = null; selectedVoiceLine = null; }
         if (voicePreview is not null) await voicePreview.InvokeVoidAsync("discardLines", (object)affected);
         await RefreshTimeline();
@@ -394,6 +553,8 @@
             await voicePreview.InvokeVoidAsync("generateLine", cue.SourceLine, SpeakerVoice(speaker), cue.Text);
             if (selectedVoiceLine == cue.SourceLine) { voicePreviewLabel = null; selectedVoiceLine = null; }
             readyLines.Add(cue.SourceLine);
+            var editedScene = scriptDraft?.Scenes.FirstOrDefault(s => s.Cues.Any(c => c.SourceLine == cue.SourceLine));
+            if (editedScene is not null) reviewedScenes.Remove(editedScene.Id);
             await RefreshTimeline();
             voiceStatus = "Line " + cue.SourceLine + " is ready to play.";
         }
@@ -418,6 +579,7 @@
     private async Task ResetVoicePreviews()
     {
         readyLines.Clear();
+        reviewedScenes.Clear();
         sceneTimeline = null;
         selectedVoiceLine = null;
         voiceStatus = null; voiceError = null; voicePreviewLabel = null;
@@ -431,6 +593,7 @@
         sceneTimeline = null;
         dialogueError = null;
         if (readyLines.Count != 0) await ResetVoicePreviews();
+        else reviewedScenes.Clear();
     }
 
     private async Task ReviewDialogue()

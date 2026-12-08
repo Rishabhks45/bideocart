@@ -92,3 +92,21 @@ Generate every line for the illustrated Sudha–Chander scene and choose
 browser sends its WebM capture only to the local studio, which encodes
 720×1280 H.264/AAC MP4. This does not send new ElevenLabs requests. This export
 is for one illustrated scene up to 60 seconds, not the full film.
+
+## Save, review and full-project rendering
+
+**Local projects** saves the script, assignments, generated audio and review
+state in this browser profile. Reload and open a saved project instead of
+regenerating its audio. Closing a tab does not delete a saved project; clearing
+site data does. Save with the same name to update an existing project.
+
+Review a scene after all its dialogue is generated, then select **Mark scene
+reviewed**. Changing a voice or regenerating a take revokes the relevant review.
+**Render full project** becomes available only when all scenes are supported and
+reviewed. This renderer uses the illustrated veranda with Sudha, Chander and
+off-screen narration; it does not invent new artwork for different locations.
+Keep the tab open and visible during capture. Encoded scene files are joined
+in order by the local FFmpeg server and are not subject to the old browser
+renderer’s two-minute single-story limit. Temporary render links expire; save
+the MP4 before closing the studio. The render queue is not resumable after a
+browser or server restart.

@@ -13,3 +13,4 @@ src/Bideocart.Web/wwwroot/js/voice-preview.js
 src/Bideocart.Web/wwwroot/js/dialogue-timeline.js
 src/Bideocart.Web/wwwroot/js/veranda-actors.js
 src/Bideocart.Web/wwwroot/js/veranda-export.js
+src/Bideocart.Web/wwwroot/js/project-store.js
