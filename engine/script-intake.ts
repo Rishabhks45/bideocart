@@ -56,3 +56,15 @@ export function reviewScript(raw: string): ScriptDraft {
     if (!scene?.cues.length) throw new Error(`“${scene?.title}” has no dialogue.`);
     return { scenes, speakers: [...roster.values()], lineCount };
 }
+
+export async function readDialogueFile(input: HTMLInputElement): Promise<string | null> {
+    const file = input.files?.[0];
+    if (!file) return null;
+    try {
+        if (!file.name.toLowerCase().endsWith('.txt')) throw new Error('Choose a .txt script file.');
+        if (file.size > 1_000_000) throw new Error('Choose a script file smaller than 1 MB.');
+        return await file.text();
+    } finally {
+        input.value = '';
+    }
+}

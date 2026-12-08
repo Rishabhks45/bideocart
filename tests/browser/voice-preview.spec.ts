@@ -187,3 +187,28 @@ test('mixes OpenAI and ElevenLabs, and reopens an OpenAI take and voice preset',
     await expect(page.getByRole('button',{name:'Play line 3',exact:true})).toBeDisabled();
     await expect(page.getByRole('button',{name:'Play line 2',exact:true})).toBeEnabled();
 });
+
+test('saves and removes a key with the real local bridge, without echoing the secret', async ({page})=>{
+    const origin=process.env.BIDEOCART_EXPORT_TEST_ORIGIN;
+    test.skip(!origin,'Run against the published loopback studio with disposable voice settings.');
+    await page.goto(origin!);
+    const cast=page.getByRole('button',{name:'Cast & Voices',exact:true});
+    await cast.click();
+    const key=page.getByLabel('OpenAI API key',{exact:true});
+    await expect(key).toHaveAttribute('type','password');
+    const sample='fixture-key-for-local-storage';
+    await key.fill(sample);
+    const saving=page.waitForResponse(r=>r.url().endsWith('/api/voice/settings') && r.request().method()==='POST');
+    await page.getByRole('button',{name:'Save OpenAI key',exact:true}).click();
+    const response=await saving;
+    expect(response.ok()).toBe(true);
+    expect(await response.text()).not.toContain(sample);
+    await expect(key).toHaveValue('');
+    await expect(page.getByText(/OpenAI key saved/)).toBeVisible();
+    await page.reload();
+    await cast.click();
+    await expect(key).toHaveValue('');
+    await page.getByRole('button',{name:'Remove saved OpenAI key',exact:true}).click();
+    await expect(page.getByText('OpenAI saved key removed.',{exact:true})).toBeVisible();
+    await expect(page.getByRole('button',{name:'Remove saved OpenAI key',exact:true})).toHaveCount(0);
+});

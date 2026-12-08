@@ -29,8 +29,6 @@ test('paste and upload dialogue, review both scenes, and report invalid line num
   await section.getByRole('button', { name: 'Review scenes' }).click();
   await expect(section.getByRole('alert')).toContainText('Line 2: Use Speaker: dialogue.');
 
-  await page.getByText('Legacy JSON renderer',{exact:true}).click();
-  await page.getByRole('button',{name:'Next: Story'}).click();
-  await page.getByRole('button', { name: 'Load Hindi example', exact: true }).click();
-  await expect(page.locator('#story-stage canvas')).toBeVisible();
+  await section.getByRole('button',{name:'Try the Hindi dialogue sample',exact:true}).click();
+  await expect(section.getByRole('status').filter({hasText:/scene\(s\)/})).toHaveText('1 scene(s) · 3 speaker(s) · 3 line(s)');
 });

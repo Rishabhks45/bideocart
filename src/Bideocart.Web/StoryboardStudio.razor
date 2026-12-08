@@ -126,7 +126,7 @@
       @if (sceneTimeline?.Duration is not null) { <div class="bc-playhead" aria-hidden="true"></div> }
       @if (showTimingDetails && sceneTimeline is not null)
       {
-        <table class="myth-timeline-table"><thead><tr><th>Speaker</th><th>Track</th><th>Start</th><th>Duration</th></tr></thead><tbody>
+        <table class="bc-timing-table"><thead><tr><th>Speaker</th><th>Track</th><th>Start</th><th>Duration</th></tr></thead><tbody>
         @foreach (var clip in sceneTimeline.Cues)
         {<tr><th scope="row">@clip.Speaker</th><td>@(clip.Lane == "narrator" ? "Narrator" : "Characters")</td><td>@Seconds(clip.Start)</td><td>@Seconds(clip.Duration)</td></tr>}
         </tbody></table>
@@ -142,7 +142,7 @@
       <button type="button" disabled="@(voiceBusy || string.IsNullOrEmpty(selectedProject))" @onclick="OpenProject">Open project</button>
     </div>
     @if (projectStatus is not null) { <p role="status">@projectStatus</p> }
-    @if (projectError is not null) { <p role="alert" class="myth-error">@projectError</p> }
+    @if (projectError is not null) { <p role="alert" class="bc-form-error">@projectError</p> }
   </section>
   <section class="bc-subview" aria-label="Dialogue script intake" hidden="@(studioView != "story")">
     <div class="bc-page-head"><p class="bc-kicker">SCRIPT INTAKE</p><h1>Add your story</h1><p>Start each scene with <code># Scene 1: Title</code>. Write one <code>Speaker: dialogue</code> per line.</p></div>
@@ -150,9 +150,9 @@
       <div class="bc-form-card">
         <label for="dialogue-input">Paste your script</label>
         <textarea id="dialogue-input" disabled="@voiceBusy" value="@dialogueScript" @oninput="ChangeDialogue" rows="11" maxlength="250000" spellcheck="false" placeholder="# Scene 1: The veranda"></textarea>
-        <label class="bc-file">Import text script<input type="file" accept=".txt,text/plain" @ref="dialogueFile" disabled="@(!ready || busy || voiceBusy)" @onchange="UploadDialogue" /></label>
-        <div class="bc-actions"><button type="button" class="bc-primary" disabled="@(!ready || busy || voiceBusy || string.IsNullOrWhiteSpace(dialogueScript))" @onclick="ReviewDialogue">Review scenes</button><button type="button" disabled="@(!ready || busy || voiceBusy)" @onclick="LoadDialogueExample">Try the Hindi dialogue sample</button></div>
-        @if (dialogueError is not null) { <p class="myth-error" role="alert">@dialogueError</p> }
+        <label class="bc-file">Import text script<input type="file" accept=".txt,text/plain" @ref="dialogueFile" disabled="@(!ready || voiceBusy)" @onchange="UploadDialogue" /></label>
+        <div class="bc-actions"><button type="button" class="bc-primary" disabled="@(!ready || voiceBusy || string.IsNullOrWhiteSpace(dialogueScript))" @onclick="ReviewDialogue">Review scenes</button><button type="button" disabled="@(!ready || voiceBusy)" @onclick="LoadDialogueExample">Try the Hindi dialogue sample</button></div>
+        @if (dialogueError is not null) { <p class="bc-form-error" role="alert">@dialogueError</p> }
       </div>
       <div class="bc-form-card">
         <h2>Script review</h2>
@@ -202,11 +202,26 @@
       </fieldset>
       <div class="bc-form-card">
         <h2>Voice providers</h2>
-        <p>Set the API key for each provider you use on the local server, then restart it. Keys are never stored in the editor.</p>
-        <p>ElevenLabs: <code>ELEVENLABS_API_KEY</code></p>
-        <button type="button" disabled="@voiceBusy" @onclick='() => TestVoice("elevenlabs")'>Test ElevenLabs connection</button>
-        <p>OpenAI: <code>OPENAI_API_KEY</code></p>
-        <button type="button" disabled="@voiceBusy" @onclick='() => TestVoice("openai")'>Test OpenAI connection</button>
+        <p>API keys are saved on this computer by the local Studio server. Keys are not included in projects or sent back to the browser.</p>
+        @foreach (var provider in VoiceProviders)
+        {
+          <fieldset class="bc-speaker-voice" disabled="@(!ready || voiceBusy)" @key="provider">
+            <legend>@ProviderName(provider)</legend>
+            <p class="bc-muted">@KeyStatus(provider)</p>
+            <label>API key
+              <input type="password" aria-label="@(ProviderName(provider) + " API key")" autocomplete="off" spellcheck="false" maxlength="512"
+                value="@KeyDraft(provider)" @oninput="e => SetKeyDraft(provider, e)" />
+            </label>
+            <div class="bc-actions">
+              <button type="button" class="bc-primary" disabled="@string.IsNullOrWhiteSpace(KeyDraft(provider))" @onclick='() => UpdateVoiceKey(provider, "save")'>Save @ProviderName(provider) key</button>
+              <button type="button" @onclick="() => TestVoice(provider)">Test @ProviderName(provider) connection</button>
+              @if (StoredKey(provider))
+              {
+                <button type="button" @onclick='() => UpdateVoiceKey(provider, "remove")'>Remove saved @ProviderName(provider) key</button>
+              }
+            </div>
+          </fieldset>
+        }
         <p><a href="https://openai.fm/" target="_blank" rel="noopener noreferrer">Preview voices on OpenAI.fm</a>. The demo and the Studio use different models, so delivery can differ.</p>
         <p>Voices generated in Studio are AI-generated. Review dialogue before export and disclose generated voices when sharing.</p>
       </div>
@@ -228,125 +243,16 @@
         <progress aria-label="Render progress" @ref="renderProgress" max="@(scriptDraft?.Scenes.Count ?? 1)" value="0"></progress>
         <output aria-live="polite" @ref="renderStatus"></output>
         @if (filmLink is not null) { <a href="@filmLink" download>Download full MP4</a><button type="button" disabled="@voiceBusy" @onclick="ClearFilm">Clear completed job</button> }
-        @if (renderError is not null) { <p role="alert" class="myth-error">@renderError</p> }
+        @if (renderError is not null) { <p role="alert" class="bc-form-error">@renderError</p> }
       </div>
     </div>
   </section>
   @if (voicePreviewLabel is not null) { <p class="bc-toast" role="status">@voicePreviewLabel</p> }
   @if (voiceStatus is not null) { <p class="bc-toast" role="status">@voiceStatus</p> }
   @if (voiceError is not null) { <p class="bc-toast bc-error" role="alert">@voiceError</p> }
-  <details class="bc-legacy"><summary>Legacy JSON renderer</summary>
-<section class="myth-shell" id="studio" aria-labelledby="myth-title">
-  <header class="myth-heading">
-    <div><p class="myth-kicker">Bideocart · Mythology</p><h2 id="myth-title">Make a mythology video</h2><p>Choose a look, load your story, add a recording, and download.</p></div>
-    <span class="myth-badge">Runs in your browser</span>
-  </header>
-  <div class="myth-layout">
-    <div class="myth-card myth-preview">
-      <div class="myth-card-head"><h3>Preview</h3><span>@(loaded ? $"{ratio} · {duration:0.0}s" : "No story loaded")</span></div>
-      <div class="myth-stage-frame">
-        <div id="story-stage" class="myth-stage" @ref="stage"></div>
-        @if (!loaded) {
-          <div class="myth-placeholder">
-            <span class="myth-preview-mark" aria-hidden="true">▶</span>
-            <h3>Your video starts here</h3>
-            <p>Load an original Hindi example or import your own story.</p>
-            <button id="preview-example" class="myth-main-button" disabled="@(!ready || busy)" @onclick="LoadSample">Load example</button>
-          </div>
-        }
-      </div>
-      <div class="myth-transport">
-        <button id="play-story" type="button" disabled="@(!loaded || busy || playing)" @onclick="Play">Play story</button>
-        <button id="pause-story" type="button" disabled="@(!loaded || busy || !playing)" @onclick="Pause">Pause story</button>
-        <label class="myth-seek">Seek <input id="story-seek" type="range" min="0" max="@Num(duration)" step="0.05" value="@Num(position)" disabled="@(!loaded || busy)" @oninput="SeekInput" /><span>@position.ToString("0.0", CultureInfo.InvariantCulture) / @duration.ToString("0.0", CultureInfo.InvariantCulture) s</span></label>
-      </div>
-      @if (scenes.Count != 0) {
-        <div class="myth-timeline" aria-label="Scene timeline">
-          @foreach (var scene in scenes) {
-            <button type="button" @onclick="() => Seek(scene.Start)" disabled="@busy"><strong>@scene.Title</strong><span>@scene.Start.ToString("0.##", CultureInfo.InvariantCulture) s</span></button>
-          }
-        </div>
-      }
-    </div>
-    <div class="myth-card myth-editor">
-      <nav class="myth-stepper" aria-label="Video steps">
-        @for(var index=0; index<StepLabels.Length; index++) {
-          var selected=index;
-          <button type="button" disabled="@busy" aria-current="@(step == index ? "step" : null)" @onclick="() => step=selected"><span>@(index+1)</span>@StepLabels[index]</button>
-        }
-      </nav>
-      <div class="myth-pane" hidden="@(step != 0)">
-        <h3>Choose a look</h3>
-        <p>All looks use Bideocart's original V1 characters and animation.</p>
-        <div class="myth-looks">
-          @foreach (var look in Looks) {
-            <button type="button" class="myth-look" aria-pressed="@(theme == look.Id ? "true" : "false")" disabled="@busy" @onclick="() => ChangeTheme(look.Id)">
-              <span class="myth-swatches" style="@look.Swatches"></span><strong>@look.Title</strong><small>@look.Description</small>
-            </button>
-          }
-        </div>
-        <div class="myth-actions myth-next"><button class="myth-main-button" @onclick="() => step=1">Next: Story</button></div>
-      </div>
-      <div class="myth-pane" hidden="@(step != 1)">
-        <h3>Load your story</h3>
-        <div class="myth-actions">
-          <button type="button" @onclick="CopyPrompt" disabled="@(!ready || busy)">Copy script prompt</button>
-          <button type="button" id="sample-story" disabled="@(!ready || busy)" @onclick="LoadSample">Load Hindi example</button>
-        </div>
-        <details><summary>View script prompt</summary><pre class="myth-prompt">@ScriptPrompt</pre></details>
-        <label for="story-json">Storyboard JSON</label>
-        <textarea id="story-json" @bind="json" @bind:event="oninput" rows="11" maxlength="250000" spellcheck="false" placeholder="Paste your Bideocart storyboard JSON"></textarea>
-        <label class="myth-file">Upload storyboard JSON<input type="file" accept=".json,application/json" @ref="scriptFile" disabled="@(!ready || busy)" @onchange="UploadScript" /></label>
-        <div class="myth-actions">
-          <button id="load-story" class="myth-main-button" type="button" disabled="@(!ready || busy || string.IsNullOrWhiteSpace(json))" @onclick="Load">Load script</button>
-          <button type="button" disabled="@busy" @onclick="ClearScript">Clear editor</button>
-          <button type="button" class="myth-push" disabled="@busy" @onclick="() => step=2">Next: Voice</button>
-        </div>
-        @if (warnings.Count != 0) {
-          <details><summary>Continuity checks (@warnings.Count)</summary><ul class="myth-warnings">@foreach (var warning in warnings) { <li>@warning</li> }</ul></details>
-        }
-      </div>
-      <div class="myth-pane" hidden="@(step != 2)">
-        <h3>Add a voice</h3>
-        <p>Upload your own recording. It stays in this tab and plays in preview and export.</p>
-        @if (!loaded) { <p>Load a story before adding a recording.</p> }
-        <label class="myth-file">Upload a voice recording<input id="voice-file" type="file" accept="audio/*,.m4a,.mp3,.wav" @ref="voiceFile" disabled="@(!loaded || busy)" @onchange="UploadVoice" /></label>
-        @if (voiceName is not null) { <p id="voice-name">Attached: @voiceName</p> }
-        <div class="myth-actions">
-          <button type="button" disabled="@(voiceName is null || busy)" @onclick="RemoveVoice">Use no voice</button>
-          <button type="button" class="myth-main-button myth-push" disabled="@busy" @onclick="() => step=3">Next: Download</button>
-        </div>
-        <p class="myth-muted">Scene and caption timings stretch to the recording length. This is not automatic word-level alignment.</p>
-      </div>
-      <div class="myth-pane" hidden="@(step != 3)">
-        <h3>Download your video</h3>
-        <p>Choose a layout for your platform. Preview updates to match.</p>
-        <div class="myth-ratios" aria-label="Video aspect ratio">
-          @foreach (var format in Formats) {
-            <button type="button" aria-pressed="@(ratio == format.Id ? "true" : "false")" disabled="@busy" @onclick="() => ChangeRatio(format.Id)"><strong>@format.Id</strong><small>@format.Label</small></button>
-          }
-        </div>
-        <label for="video-quality">Quality</label>
-        <select id="video-quality" value="@quality" @onchange="ChangeQuality" disabled="@busy">
-          <option value="720">720p · smaller file</option><option value="1080">1080p · higher detail</option>
-        </select>
-        <div class="myth-actions myth-next">
-          <button id="export-story" type="button" class="myth-main-button" disabled="@(!loaded || busy)" @onclick="Export">@(busy ? "Please wait…" : "Download video")</button>
-        </div>
-        <p class="myth-muted">MP4 where your browser supports it. Otherwise WebM. @(voiceName is null ? "No voice attached: this video will be silent." : "Your recording is included.")</p>
-      </div>
-      @if (error is not null) { <p id="story-error" role="alert" class="myth-error">@error</p> }
-      @if (message is not null) { <p class="myth-status" role="status">@message</p> }
-    </div>
-  </div>
-</section>
-
-  </details>
 </section>
 
 @code {
-    private ElementReference stage;
-    private ElementReference scriptFile;
     private ElementReference dialogueFile;
     private IJSObjectReference? intake;
     private IJSObjectReference? voicePreview;
@@ -573,42 +479,7 @@
     private sealed record ScriptScene(string Id, string Title, List<ScriptCue> Cues);
     private sealed record ScriptSpeaker(string Id, string Name, string Role);
     private sealed record ScriptCue(string SpeakerId, string Text, int SourceLine);
-    private ElementReference voiceFile;
-    private int step;
-    private string theme = "classic";
-    private string ratio = "9:16";
-    private int quality = 720;
-    private string? voiceName;
-    private static readonly string[] StepLabels = ["Style", "Story", "Voice", "Download"];
-    private sealed record StyleChoice(string Id,string Title,string Description,string Swatches);
-    private static readonly StyleChoice[] Looks = [
-        new("classic","Epic mythology","Warm skies and dramatic silhouettes","background:linear-gradient(90deg,#38233b 25%,#a26358 25%,#a26358 53%,#f4bd7c 53%,#f4bd7c 76%,#241c26 76%)"),
-        new("moonlight","Moonlit legend","Cool indigo and silver highlights","background:linear-gradient(90deg,#161e3b 25%,#465686 25%,#465686 53%,#d9cbef 53%,#d9cbef 76%,#26395d 76%)"),
-        new("parchment","Temple parchment","Muted ochre and copper tones","background:linear-gradient(90deg,#3b2b28 25%,#996b47 25%,#996b47 53%,#f1c180 53%,#f1c180 76%,#734c3c 76%)")];
-    private static readonly (string Id,string Label)[] Formats = [("9:16","Reels"),("4:5","Feed"),("1:1","Square"),("16:9","YouTube")];
-    private const string ScriptPrompt = """
-        Write an original mythology-inspired video storyboard for Bideocart. Ask me for the story, language (Hindi or English), and length first. Return only valid JSON.
-        Use this structure: {"title":"Story title","characters":[{"id":"guide","name":"Guide","appearance":{"preset":"rama","skin":"#80604F","cloth":"#DA9B49","motion":"idle","expression":"calm"}}],"scenes":[{"id":"opening","title":"Opening","background":"river","duration":5,"actors":[{"characterId":"guide","x":0.5,"y":0.76,"facing":"right"}],"dialogue":[{"speakerId":"guide","text":"The river is calm.","start":0.4,"duration":3.5}]}]}.
-        Reuse character IDs across scenes. Presets: krishna, rama, shiva. Motion: idle, talk, gesture. Expressions: calm, smile, focused. Use six-digit hex colors. Do not overlap dialogue or assign it to a character not on stage. Keep the story under two minutes.
-        """;
-    private sealed record VoiceInfo(string? Name,double Duration,List<SceneItem> Scenes);
-    private sealed record TimingInfo(double Duration,List<SceneItem> Scenes);
-    private IJSObjectReference? story;
-    private IJSObjectReference? renderer;
-    private CancellationTokenSource? clock;
-    private string json = "";
-    private string? error;
-    private string? message;
-    private double duration;
-    private double position;
     private bool ready;
-    private bool loaded;
-    private bool busy;
-    private bool playing;
-    private List<SceneItem> scenes = [];
-    private List<string> warnings = [];
-    private sealed record SceneItem(string Title,double Start);
-    private sealed record ExportInfo(string Filename,string MimeType,long Bytes);
     private static string Num(double value) => value.ToString("0.00", CultureInfo.InvariantCulture);
 
     protected override async Task OnAfterRenderAsync(bool first)
@@ -616,14 +487,13 @@
         if (!first) return;
         try
         {
-            story = await JS.InvokeAsync<IJSObjectReference>("import", "./js/story.js");
-            renderer = await JS.InvokeAsync<IJSObjectReference>("import", "./js/studio.js");
             intake = await JS.InvokeAsync<IJSObjectReference>("import", "./js/script-intake.js");
             voicePreview = await JS.InvokeAsync<IJSObjectReference>("import", "./js/voice-preview.js");
             ready = true;
+            try { voiceSettings = await voicePreview.InvokeAsync<VoiceSettings>("getVoiceSettings"); } catch(JSException) { /* F5 can run without the local bridge. */ }
             try { await ReadProjectNames(); } catch(JSException ex) { projectError=FirstLine(ex.Message); }
         }
-        catch (JSException) { error = "The storyboard engine did not start. Reload the page after building the client assets."; }
+        catch (JSException) { dialogueError = "The studio did not start. Reload after building the client assets."; voiceError = dialogueError; }
         await InvokeAsync(StateHasChanged);
     }
 
@@ -661,6 +531,40 @@
         if (selectedVoiceLine is int selected && affected.Contains(selected)) { voicePreviewLabel = null; selectedVoiceLine = null; }
         if (voicePreview is not null) await voicePreview.InvokeVoidAsync("discardLines", (object)affected);
         await RefreshTimeline();
+    }
+
+    private static readonly string[] VoiceProviders = ["elevenlabs", "openai"];
+    private sealed record VoiceSettings(Dictionary<string,bool> Providers, Dictionary<string,bool> Saved);
+    private VoiceSettings? voiceSettings;
+    private string elevenKeyDraft = "";
+    private string openAiKeyDraft = "";
+    private string KeyDraft(string provider) => provider == "openai" ? openAiKeyDraft : elevenKeyDraft;
+    private bool StoredKey(string provider) => voiceSettings?.Saved.GetValueOrDefault(provider) == true;
+    private string KeyStatus(string provider) => StoredKey(provider) ? "Saved on this computer." :
+        voiceSettings?.Providers.GetValueOrDefault(provider) == true ? "Configured through the server environment." :
+        voiceSettings is null ? "Run the local Studio server to manage keys." : "No key configured.";
+
+    private void SetKeyDraft(string provider, ChangeEventArgs args) => SetKeyDraft(provider,args.Value?.ToString() ?? "");
+    private void SetKeyDraft(string provider, string value)
+    {
+        if (provider == "openai") openAiKeyDraft = value;
+        else elevenKeyDraft = value;
+    }
+
+    private async Task UpdateVoiceKey(string provider, string action)
+    {
+        if (voicePreview is null || voiceBusy) return;
+        if (action == "save" && string.IsNullOrWhiteSpace(KeyDraft(provider))) return;
+        voiceBusy = true; voiceStatus = null; voiceError = null;
+        try
+        {
+            voiceSettings = await voicePreview.InvokeAsync<VoiceSettings>("updateVoiceSettings",
+                provider, action, action == "save" ? KeyDraft(provider) : null);
+            SetKeyDraft(provider,"");
+            voiceStatus = ProviderName(provider) + (action == "save" ? " key saved. Use Test connection to verify it." : " saved key removed.");
+        }
+        catch(JSException ex) { voiceError = FirstLine(ex.Message); }
+        finally { voiceBusy = false; }
     }
 
     private async Task TestVoice(string provider)
@@ -729,7 +633,7 @@
 
     private async Task ReviewDialogue()
     {
-        if (intake is null || busy || voiceBusy) return;
+        if (intake is null || voiceBusy) return;
         scriptDraft = null;
         dialogueError = null;
         try
@@ -744,171 +648,28 @@
 
     private async Task LoadDialogueExample()
     {
-        if (intake is null || busy || voiceBusy) return;
+        if (intake is null || voiceBusy) return;
         try { await ResetVoicePreviews(); dialogueScript = await intake.InvokeAsync<string>("sampleScript"); projectName = "Veranda example"; await ReviewDialogue(); }
         catch (JSException ex) { dialogueError = FirstLine(ex.Message); }
     }
 
     private async Task UploadDialogue()
     {
-        if (renderer is null || busy) return;
+        if (intake is null || voiceBusy) return;
         dialogueError = null;
         try
         {
-            var value = await renderer.InvokeAsync<string?>("readScriptFile", dialogueFile, ".txt");
+            var value = await intake.InvokeAsync<string?>("readDialogueFile", dialogueFile);
             if (value is not null) { await ResetVoicePreviews(); dialogueScript = value; await ReviewDialogue(); }
         }
         catch (JSException ex) { dialogueError = FirstLine(ex.Message); }
     }
 
-    private async Task LoadSample()
-    {
-        if (story is null || busy) return;
-        try { step=1; json = await story.InvokeAsync<string>("sampleJson"); await Load(); }
-        catch (JSException ex) { error = FirstLine(ex.Message); }
-    }
-
-    private void ClearScript() { json=""; error=null; message=null; }
-    private async Task CopyPrompt()
-    {
-        if(renderer is null) return;
-        error=null;
-        try { await renderer.InvokeVoidAsync("copyText", ScriptPrompt); message="Script prompt copied."; }
-        catch(JSException) { error="Clipboard unavailable. Open View script prompt to copy it manually."; }
-    }
-    private async Task UploadScript()
-    {
-        if(renderer is null || busy) return;
-        try { var text=await renderer.InvokeAsync<string?>("readScriptFile", scriptFile); if(text is not null){json=text; await Load();} }
-        catch(JSException ex) { error=FirstLine(ex.Message); }
-    }
-    private async Task UploadVoice()
-    {
-        if(renderer is null || !loaded || busy) return;
-        busy=true;error=null;message=null;
-        try {
-            if(playing) await Pause();
-            var value=await renderer.InvokeAsync<VoiceInfo?>("setVoice",stage,voiceFile);
-            if(value is not null){voiceName=value.Name;duration=value.Duration;scenes=value.Scenes;position=0;message="Recording attached.";}
-        } catch(JSException ex) {error=FirstLine(ex.Message);}
-        finally {busy=false;}
-    }
-    private async Task RemoveVoice()
-    {
-        if(renderer is null || !loaded || busy) return;
-        try {
-            if(playing)await Pause();
-            var value=await renderer.InvokeAsync<TimingInfo>("clearVoice",stage);
-            duration=value.Duration;scenes=value.Scenes;position=0;voiceName=null;error=null;message="Recording removed.";
-        } catch(JSException ex){error=FirstLine(ex.Message);}
-    }
-    private async Task ChangeTheme(string value) {theme=value;await UpdateFormat();}
-    private async Task ChangeRatio(string value) {ratio=value;await UpdateFormat();}
-    private async Task ChangeQuality(ChangeEventArgs args) {if(int.TryParse(args.Value?.ToString(),out var q)){quality=q;await UpdateFormat();}}
-    private async Task UpdateFormat()
-    {
-        if(renderer is null || !loaded || busy) return;
-        try {if(playing)await Pause();await renderer.InvokeVoidAsync("configure", stage,theme,ratio,quality);}
-        catch(JSException ex){error=FirstLine(ex.Message);}
-    }
-    private async Task Load()
-    {
-        if (renderer is null || story is null || busy) return;
-        error = null;
-        message = null;
-        busy = true;
-        try
-        {
-            if (json.Length > 250_000) { error = "Storyboard JSON is too large. Keep the text under 250,000 characters."; return; }
-            var compiled = await story.InvokeAsync<JsonElement>("compileStory", json);
-            if (playing) await Pause();
-            var runtimeDuration = await renderer.InvokeAsync<double>("mount", stage, json,theme,ratio,quality);
-            duration = runtimeDuration;
-            position = 0;
-            scenes = compiled.GetProperty("scenes").EnumerateArray().Select(s => new SceneItem(s.GetProperty("title").GetString() ?? "Untitled scene", s.GetProperty("start").GetDouble())).ToList();
-            warnings = compiled.GetProperty("warnings").EnumerateArray().Select(w => $"{w.GetProperty("path").GetString()}: {w.GetProperty("message").GetString()}").ToList();
-            loaded = true;
-            voiceName=null;
-            message = $"{scenes.Count} scenes loaded.";
-        }
-        catch (JSException ex) { error = FirstLine(ex.Message); }
-        finally { busy = false; }
-    }
-
-    private async Task Play()
-    {
-        if (renderer is null || !loaded || playing) return;
-        try
-        {
-            await renderer.InvokeVoidAsync("play", stage);
-            playing = true;
-            clock?.Cancel();
-            clock?.Dispose();
-            clock = new();
-            _ = TrackAsync(clock.Token);
-        }
-        catch (JSException ex) { error = FirstLine(ex.Message); }
-    }
-
-    private async Task TrackAsync(CancellationToken token)
-    {
-        try
-        {
-            using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(150));
-            while (await timer.WaitForNextTickAsync(token))
-            {
-                if (renderer is null) break;
-                position = await renderer.InvokeAsync<double>("getPosition", token, stage);
-                if (position >= duration - 0.001) playing = false;
-                await InvokeAsync(StateHasChanged);
-                if (!playing) break;
-            }
-        }
-        catch (OperationCanceledException) { }
-        catch (JSException ex) { playing = false; error = FirstLine(ex.Message); await InvokeAsync(StateHasChanged); }
-    }
-
-    private async Task Pause()
-    {
-        playing = false;
-        clock?.Cancel();
-        if (renderer is not null) await renderer.InvokeVoidAsync("pause", stage);
-    }
-
-    private Task SeekInput(ChangeEventArgs e) => double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var t) ? Seek(t) : Task.CompletedTask;
-
-    private async Task Seek(double seconds)
-    {
-        if (!loaded || renderer is null || busy) return;
-        try { if (playing) await Pause(); position = Math.Clamp(seconds, 0, duration); await renderer.InvokeVoidAsync("seek", stage, position); }
-        catch (JSException ex) { error = FirstLine(ex.Message); }
-    }
-
-    private async Task Export()
-    {
-        if (!loaded || renderer is null || busy) return;
-        busy = true;
-        error = null;
-        message = "Exporting the current storyboard…";
-        try
-        {
-            if (playing) await Pause();
-            var file = await renderer.InvokeAsync<ExportInfo>("exportVideo", stage);
-            message = $"Downloaded {file.Filename} ({file.Bytes:N0} bytes).";
-        }
-        catch (JSException ex) { message = null; error = FirstLine(ex.Message); }
-        finally { busy = false; }
-    }
-
     private static string FirstLine(string s) => s.Split('\n')[0].Trim();
     public async ValueTask DisposeAsync()
     {
-        clock?.Cancel();
-        clock?.Dispose();
         try
         {
-            if (renderer is not null) { await renderer.InvokeVoidAsync("unmount", stage); await renderer.DisposeAsync(); }
-            if (story is not null) await story.DisposeAsync();
             if (intake is not null) await intake.DisposeAsync();
             if (voicePreview is not null) { await voicePreview.InvokeVoidAsync("disposeVoicePreviews"); await voicePreview.DisposeAsync(); }
         }

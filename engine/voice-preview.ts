@@ -44,6 +44,22 @@ export async function testVoiceConnection(provider: string = 'elevenlabs'): Prom
     if (result?.connected !== true) throw new Error('Start the Bideocart local server to use voice providers.');
     return true;
 }
+export type VoiceSettings = { providers: Record<string, boolean>; saved: Record<string, boolean> };
+
+async function readVoiceSettings(response: Response): Promise<VoiceSettings> {
+    const result = await (await checked(response)).json().catch(()=>null);
+    if (!result?.providers || !result?.saved) throw new Error('Start the Bideocart local server to manage API keys.');
+    return result;
+}
+export async function getVoiceSettings(): Promise<VoiceSettings> {
+    return readVoiceSettings(await fetch('/api/voice/status', {cache:'no-store'}));
+}
+export async function updateVoiceSettings(provider: string, action: 'save'|'remove', key?: string): Promise<VoiceSettings> {
+    return readVoiceSettings(await fetch('/api/voice/settings', {
+        method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({provider,action,key}),
+    }));
+}
+
 function stop(): void {
     if (!playing) return;
     playing.player.pause();

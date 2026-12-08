@@ -5,6 +5,7 @@ import { resolve, extname, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createVoiceService } from './voice.mjs';
 import { createOpenAIVoiceService } from './openai-voice.mjs';
+import { defaultVoiceSettingsFile, openVoiceSettings } from './voice-settings.mjs';
 import { encodeSceneMp4, readWebm } from './scene-mp4.mjs';
 import { createRender, renderStatus, appendScene, finishRender, cancelRender, downloadRender } from './render-jobs.mjs';
 
@@ -16,8 +17,10 @@ if (!published || !await stat(resolve(published, 'index.html')).then(x => x.isFi
   console.error('Publish Bideocart first and pass its wwwroot folder to the server.');
   process.exit(1);
 }
-const service = createVoiceService(process.env.ELEVENLABS_API_KEY);
-const openai = createOpenAIVoiceService(process.env.OPENAI_API_KEY);
+const settings = await openVoiceSettings(process.env.BIDEOCART_VOICE_SETTINGS_FILE || defaultVoiceSettingsFile);
+const voiceService = provider => provider === 'openai'
+  ? createOpenAIVoiceService(settings.key('openai'))
+  : createVoiceService(settings.key('elevenlabs'));
 const types = { '.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.wasm':'application/wasm','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.ico':'image/x-icon','.woff2':'font/woff2' };
 const sendJson = (res, status, body) => res.writeHead(status, { 'content-type':'application/json', 'cache-control':'no-store' }).end(JSON.stringify(body));
 async function json(req) {
@@ -36,7 +39,7 @@ createServer(async (req,res) => {
     const pathname = new URL(req.url,origin).pathname;
     if (pathname.startsWith('/api/')) {
       if (req.headers.origin && req.headers.origin !== origin) return sendJson(res,403,{error:'Only the local studio can call this API.'});
-      if (pathname === '/api/voice/status' && req.method === 'GET') return sendJson(res,200,{configured:service.configured, providers:{elevenlabs:service.configured, openai:openai.configured}});
+      if (pathname === '/api/voice/status' && req.method === 'GET') return sendJson(res,200,settings.state());
       const job = /^\/api\/render\/jobs\/([a-f0-9-]{36})(?:\/(scene|finish|cancel|download)(?:\/(\d{1,2}))?)?$/.exec(pathname);
       if (job && req.method === 'GET') {
         if (job[2] === 'download') {
@@ -60,8 +63,13 @@ createServer(async (req,res) => {
         } finally { encoding = false; }
         return;
       }
+      if (pathname === '/api/voice/settings') {
+        const input = await json(req);
+        if (input?.action !== 'save' && input?.action !== 'remove') return sendJson(res,400,{error:'Choose Save or Remove.'});
+        return sendJson(res,200,await settings.update(input.provider,input.key,input.action === 'remove'));
+      }
       if (pathname === '/api/voice/test' || pathname === '/api/voice/test/openai') {
-        await (pathname.endsWith('/openai') ? openai : service).test();
+        await voiceService(pathname.endsWith('/openai') ? 'openai' : 'elevenlabs').test();
         return sendJson(res,200,{connected:true});
       }
       if (pathname === '/api/voice/line') {
@@ -72,7 +80,7 @@ createServer(async (req,res) => {
           const provider = input?.provider ?? 'elevenlabs';
           if (provider !== 'elevenlabs' && provider !== 'openai') return sendJson(res,400,{error:'Unknown voice provider.'});
           const isOpenAI = provider === 'openai';
-          const audio = await (isOpenAI ? openai : service).synthesize(input);
+          const audio = await voiceService(provider).synthesize(input);
           res.writeHead(200,{'content-type':isOpenAI ? 'audio/wav' : 'audio/mpeg','cache-control':'no-store'}).end(audio);
         }
         finally { generating = false; }

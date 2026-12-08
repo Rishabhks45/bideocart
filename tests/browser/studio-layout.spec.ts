@@ -50,3 +50,16 @@ test('approved studio layout has aligned columns, a 9:16 stage, editable dialogu
   await expect(preview).toBeVisible();
   await page.screenshot({path:info.outputPath('bideocart-actual-mobile.png'),fullPage:true});
 });
+
+test('only the new Studio is exposed on the home screen', async ({page})=>{
+  const requests: string[] = [];
+  page.on('request', request=>requests.push(new URL(request.url()).pathname));
+  await page.goto('/');
+  const studio = page.getByRole('region',{name:'Bideocart dialogue studio'});
+  await expect(studio).toBeVisible();
+  await studio.getByRole('button',{name:'Load Hindi example',exact:true}).click();
+  await expect(studio.getByRole('heading',{name:'The veranda'})).toBeVisible();
+  await expect(page.getByText('Legacy JSON renderer',{exact:true})).toHaveCount(0);
+  await expect(page.getByText('Character workshop',{exact:true})).toHaveCount(0);
+  expect(requests.filter(path=>/\/(character|studio|story)\.js$|\/story\.css$/.test(path))).toEqual([]);
+});

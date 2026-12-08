@@ -1,14 +1,7 @@
 # Bideocart
 
-Original browser-first procedural mythology animation studio. Blazor WebAssembly (.NET 10), Tailwind CSS, TypeScript, SVG and Canvas. No ZedKing or Clipres code or artwork is used.
-
-## Studio
-
-- Character workshop with Krishna, Rama and Shiva variants, a reusable SVG rig, customizable colors, pose and expressions.
-- Storyboard JSON with named cast, stable actor IDs, timed dialogues, scene durations and shot placement. Invalid references, dialogue overlap and out-of-scene cues identify the offending field; valid previews are preserved after a rejected import.
-- An original Hindi demo, **यमुना किनारे का दीप**, using two consistent characters across three shots. This is mythology-inspired fiction, not a quotation from a scripture.
-- 9:16 preview, playback, position slider, scene jumps and browser export. Where available the browser exports H.264 MP4. Compatible WebM is used when H.264 is not supported.
-- The four-step studio supports a style palette, pasted or uploaded storyboard JSON, an optional local recording, and 9:16, 4:5, 1:1 or 16:9 export. Recordings stay in the browser and are included in supported MP4/WebM exports. Adding a recording scales scene and caption timing to its duration; mouth motion follows audio level during dialogue, not individual phonemes. No provider keys or live AI are required.
+A browser-first dialogue video editor built with Blazor WebAssembly (.NET 10),
+Tailwind CSS, TypeScript, SVG and Canvas. The current preview is illustrated.
 
 ## Run locally
 
@@ -42,7 +35,7 @@ In **Add story**, paste a chapter or import a UTF-8 .txt file:
     Sudha: चंदर, एक बात बोलें?
     Chander: हाँ, बोलो।
 
-The review shows scenes, speakers and dialogue without replacing the JSON storyboard preview. Narrator aliases map to one off-screen narrator. Review does not generate audio or video.
+The review shows scenes, speakers and dialogue in Studio. Narrator aliases map to one off-screen narrator. Review does not generate audio or video.
 
 ## Voice providers (local)
 
@@ -52,13 +45,19 @@ Run the published application through the local studio server:
 npm ci
 npm run build
 dotnet publish src/Bideocart.Web -c Release -o dist
-# Configure ELEVENLABS_API_KEY and/or OPENAI_API_KEY in the server environment.
+# Start the local server, then configure your key in Cast & Voices.
 node server/local-studio.mjs dist/wwwroot
 ```
 
 Open `http://127.0.0.1:17848`. In **Cast & Voices**, choose **ElevenLabs**
 or **OpenAI** for each speaker. Enter the ElevenLabs voice ID or pick an
-OpenAI preset, then use the corresponding connection test. Existing projects
+OpenAI preset. Enter the API key under **Voice providers**, click **Save**
+and then **Test connection**. Saved keys stay in a local configuration
+file under your operating-system user profile (not in the browser, project
+or repository). Prefer environment variables `OPENAI_API_KEY` and
+`ELEVENLABS_API_KEY` if you do not want the local server to write keys to disk.
+A saved key takes precedence over an environment key; removing it restores
+the environment fallback. Do not share the local settings file. Existing projects
 with ElevenLabs voice IDs keep working. Save the project to persist the
 speaker mappings and generated takes in this browser.
 
@@ -82,8 +81,7 @@ decoded audio lengths determine the clip positions, with a 150 ms gap between
 lines. Narration and character dialogue display on separate tracks. Missing
 clips are marked as pending rather than assigned guessed timings. **Play timeline**
 plays the selected scene locally and does not make more voice provider requests.
-This is an audio timeline; the V1 character renderer and export are not driven
-by these clips yet.
+The illustrated preview and MP4 export use these same timed clips.
 
 ### Illustrated Sudha and Chander preview
 
@@ -92,7 +90,7 @@ The two characters reuse the same vector designs. Timeline playback moves only
 the mouth of the currently audible mapped character. The off-screen narrator,
 other speakers, and inter-line gaps leave both mouths closed. This first pass
 uses actual audio loudness, not Hindi phoneme alignment or photorealistic
-acting. It does not replace the existing JSON renderer. The separate test export is below.
+acting.
 
 ### Veranda test scene MP4
 
@@ -116,8 +114,7 @@ reviewed**. Changing a voice or regenerating a take revokes the relevant review.
 reviewed. This renderer uses the illustrated veranda with Sudha, Chander and
 off-screen narration; it does not invent new artwork for different locations.
 Keep the tab open and visible during capture. Encoded scene files are joined
-in order by the local FFmpeg server and are not subject to the old browser
-renderer’s two-minute single-story limit. Temporary render links expire; save
+in order by the local FFmpeg server. Temporary render links expire; save
 the MP4 before closing the studio. The render queue is not resumable after a
 browser or server restart.
 
@@ -127,5 +124,5 @@ browser or server restart.
 speaker-tagged editable dialogue in the center, a 9:16 preview on the right,
 and a playback timeline below. **Load Hindi example** opens the illustrated
 veranda draft without requiring an API key. **Projects**, **Add story**,
-**Cast & Voices**, and **Export** are separate screens. The old JSON animation
-workflow remains available under **Legacy JSON renderer**.
+**Cast & Voices**, and **Export** are separate screens. The original character and storyboard
+engines remain in source with their standalone tests, but their old UI is no longer shipped.
